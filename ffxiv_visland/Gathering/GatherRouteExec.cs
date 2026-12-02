@@ -271,7 +271,8 @@ public class GatherRouteExec : IDisposable {
             return;
         }
 
-        if (RouteDB.TeleportBetweenZones && wp.ZoneID != default && Coordinates.HasAetheryteInZone(wp.ZoneID) && Player.Territory != wp.ZoneID) {
+        // 已在目標區要先判：HasAetheryteInZone 每次都列舉整份乙太之光清單並逐筆配置，人在區內時每幀白跑。
+        if (RouteDB.TeleportBetweenZones && wp.ZoneID != default && Player.Territory != wp.ZoneID && Coordinates.HasAetheryteInZone(wp.ZoneID)) {
             SetState(State.Teleporting);
             Service.Log.Information($"Teleporting from [{Player.Territory}] to [{wp.ZoneID}] {Coordinates.GetNearestAetheryte(wp.ZoneID, wp.Position)}");
             Service.TaskManager.Enqueue(() => Telepo.Instance()->Teleport(Coordinates.GetNearestAetheryte(wp.ZoneID, wp.Position), 0));

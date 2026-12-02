@@ -119,7 +119,7 @@ public class GatherWindow : Window, IDisposable {
     }
 
     private void DrawExecution() {
-        ImGui.Text("Status:".Loc() + " ");
+        ImGui.Text($"{"Status:".Loc()} ");
         ImGui.SameLine();
 
         if (Exec.CurrentRoute != null)
@@ -134,7 +134,7 @@ public class GatherWindow : Window, IDisposable {
         if (Exec.CurrentRoute != null) // Finish() call could've reset it
         {
             ImGui.SameLine();
-            ImGui.Text($"{Exec.CurrentRoute.Name}: " + "Step #??".Loc(Exec.CurrentWaypoint + 1) + $" {Exec.CurrentRoute.Waypoints[Exec.CurrentWaypoint].Position}");
+            ImGui.Text(StepLine(Exec.CurrentRoute, Exec.CurrentWaypoint));
 
             if (Exec.Waiting) {
                 ImGui.SameLine();
@@ -148,8 +148,37 @@ public class GatherWindow : Window, IDisposable {
         }
 
         ImGui.SameLine();
-        ImGui.Text("State: ??".Loc(Exec.CurrentState));
+        if (_stateLine == null || _stateLineState != Exec.CurrentState) {
+            _stateLineState = Exec.CurrentState;
+            _stateLine = "State: ??".Loc(_stateLineState);
+        }
+        ImGui.Text(_stateLine);
     }
+
+    // 狀態列與清單標籤的快取：鍵涵蓋組字串用到的每個輸入（Loc 表只在載入時建一次），
+    // 所以畫出來的字與每幀重組完全相同，只是輸入沒變的幀不再配置新字串。
+    private string? _stateLine;
+    private GatherRouteExec.State _stateLineState;
+    private string? _stepLine, _stepLineName;
+    private int _stepLineIndex;
+    private Vector3 _stepLinePos;
+
+    private string StepLine(Route route, int index) {
+        var pos = route.Waypoints[index].Position;
+        if (_stepLine == null || _stepLineIndex != index || _stepLineName != route.Name || !SameBits(_stepLinePos, pos)) {
+            _stepLineIndex = index;
+            _stepLineName = route.Name;
+            _stepLinePos = pos;
+            _stepLine = $"{route.Name}: " + "Step #??".Loc(index + 1) + $" {pos}";
+        }
+        return _stepLine;
+    }
+
+    // 逐位元比：-0 與 0 格式化結果不同（"-0"／"0"），用 == 會把兩者當成同一個鍵。
+    private static bool SameBits(Vector3 a, Vector3 b)
+        => BitConverter.SingleToInt32Bits(a.X) == BitConverter.SingleToInt32Bits(b.X)
+        && BitConverter.SingleToInt32Bits(a.Y) == BitConverter.SingleToInt32Bits(b.Y)
+        && BitConverter.SingleToInt32Bits(a.Z) == BitConverter.SingleToInt32Bits(b.Z);
 
     private unsafe void DrawSidebar(Vector2 size) {
         using (ImRaii.Child("Sidebar", size, false)) {
@@ -187,48 +216,105 @@ public class GatherWindow : Window, IDisposable {
 
             ImGui.Separator();
 
-            using (ImRaii.Child("routes")) {
-                var searching = searchString.Length > 0;
-                var matchCounts = searching ? VisibleRoutes.GroupBy(r => r.Group).ToDictionary(g => g.Key, g => g.Count()) : null;
-                if (!searching)
-                    _openGroups.Clear();
+            using (ImRaii.Child("routes"))
+                DrawRouteList();
+        }
+    }
 
-                var groups = GetGroups(RouteDB, true);
-                foreach (var group in groups) {
-                    var matches = matchCounts?.GetValueOrDefault(group) ?? 0;
-                    if (_searchChanged) // 有命中的群組展開；清掉搜尋時還原
-                        ImGui.SetNextItemOpen(searching ? matches > 0 : _preSearchOpenGroups.Contains(group), ImGuiCond.Always);
-                    var groupName = group == "None" ? "None".Loc() : group;
-                    var groupLabel = searching ? $"{groupName} ({matches})" : groupName;
-                    var groupColor = searching && matches == 0 ? ImGui.GetColorU32(ImGuiCol.TextDisabled) : 0xffffffff;
-                    foreach (var _ in _tree.Node($"{groupLabel}###{groups.IndexOf(group)}", color: groupColor, contextMenu: () => ContextMenuGroup(group))) {
-                        if (!searching)
-                            _openGroups.Add(group);
-                        for (var i = 0; i < VisibleRoutes.Count; i++) {
-                            var route = VisibleRoutes[i];
-                            var routeGroup = string.IsNullOrEmpty(route.Group) ? "None" : route.Group;
-                            if (routeGroup == group) {
-                                var routeLabel = $"{route.Name} ({"?? steps".Loc(route.Waypoints.Count)})";
-                                if (searching) { // 自己畫標籤，才能把命中的字上色
-                                    var textPos = ImGui.GetCursorScreenPos();
-                                    if (ImGui.Selectable($"###{i}", i == selectedRouteIndex, ImGuiSelectableFlags.None, new Vector2(0, ImGui.GetTextLineHeight())))
-                                        selectedRouteIndex = i;
-                                    DrawHighlightedLabel(textPos, routeLabel, route.Name.Length);
-                                }
-                                else if (ImGui.Selectable($"{routeLabel}###{i}", i == selectedRouteIndex))
-                                    selectedRouteIndex = i;
-                                //if (ImRaii.ContextPopup($"{route.Name}{i}"))
-                                //{
-                                //    selectedRouteIndex = i;
-                                //    ContextMenuRoute(routeSource[i]);
-                                //}
-                            }
+    // 群組節點的標籤與右鍵選單委派、路線列的標籤，都依清單位置快取；鍵不符就照原本的寫法重組。
+    // 委派讀 _routeListGroups：它只在 RawNode 內同步呼叫，當下就是這一幀的群組清單。
+    private sealed class GroupRow {
+        public string? Source, Label;
+        public System.Action ContextMenu = null!;
+    }
+    private readonly List<GroupRow> _groupRows = [];
+    private List<string> _routeListGroups = [];
+    private readonly List<string> _routeListGroupSources = [];
+    private readonly List<(string? Name, int Steps, string? Label)> _routeLabels = [];
+
+    // GetGroups 的結果只取決於各路線的群組字串；全部與上次同一個參考、也都非空才沿用。
+    // 有空字串時一定重跑，因為 GetGroups 會把空群組改寫成 "Ungrouped"，這個副作用要照舊在同一幀發生。
+    private List<string> RouteListGroups() {
+        var routes = RouteDB.Routes;
+        var same = _routeListGroupSources.Count == routes.Count;
+        for (var k = 0; same && k < routes.Count; k++) {
+            var g = routes[k].Group;
+            same = !string.IsNullOrEmpty(g) && ReferenceEquals(g, _routeListGroupSources[k]);
+        }
+        if (!same) {
+            _routeListGroups = GetGroups(RouteDB, true);
+            _routeListGroupSources.Clear();
+            foreach (var r in routes)
+                _routeListGroupSources.Add(r.Group);
+        }
+        return _routeListGroups;
+    }
+
+    private string GroupNodeLabel(int index, string groupLabel) {
+        while (_groupRows.Count <= index) {
+            var k = _groupRows.Count;
+            _groupRows.Add(new() { ContextMenu = () => ContextMenuGroup(_routeListGroups[k]) });
+        }
+        var row = _groupRows[index];
+        if (row.Label == null || row.Source != groupLabel) {
+            row.Source = groupLabel;
+            row.Label = $"{groupLabel}###{index}";
+        }
+        return row.Label;
+    }
+
+    private string RouteLabel(int index, Route route) {
+        while (_routeLabels.Count <= index)
+            _routeLabels.Add(default);
+        var (name, steps, label) = _routeLabels[index];
+        if (label == null || name != route.Name || steps != route.Waypoints.Count) {
+            label = $"{route.Name} ({"?? steps".Loc(route.Waypoints.Count)})";
+            _routeLabels[index] = (route.Name, route.Waypoints.Count, label);
+        }
+        return label;
+    }
+
+    private void DrawRouteList() {
+        var searching = searchString.Length > 0;
+        var matchCounts = searching ? VisibleRoutes.GroupBy(r => r.Group).ToDictionary(g => g.Key, g => g.Count()) : null;
+        if (!searching)
+            _openGroups.Clear();
+
+        var groups = RouteListGroups();
+        foreach (var group in groups) {
+            var matches = matchCounts?.GetValueOrDefault(group) ?? 0;
+            if (_searchChanged) // 有命中的群組展開；清掉搜尋時還原
+                ImGui.SetNextItemOpen(searching ? matches > 0 : _preSearchOpenGroups.Contains(group), ImGuiCond.Always);
+            var groupName = group == "None" ? "None".Loc() : group;
+            var groupLabel = searching ? $"{groupName} ({matches})" : groupName;
+            var groupColor = searching && matches == 0 ? ImGui.GetColorU32(ImGuiCol.TextDisabled) : 0xffffffff;
+            var groupIndex = groups.IndexOf(group);
+            foreach (var _ in _tree.Node(GroupNodeLabel(groupIndex, groupLabel), color: groupColor, contextMenu: _groupRows[groupIndex].ContextMenu)) {
+                if (!searching)
+                    _openGroups.Add(group);
+                for (var i = 0; i < VisibleRoutes.Count; i++) {
+                    var route = VisibleRoutes[i];
+                    var routeGroup = string.IsNullOrEmpty(route.Group) ? "None" : route.Group;
+                    if (routeGroup == group) {
+                        var routeLabel = RouteLabel(i, route);
+                        if (searching) { // 自己畫標籤，才能把命中的字上色
+                            var textPos = ImGui.GetCursorScreenPos();
+                            if (ImGui.Selectable($"###{i}", i == selectedRouteIndex, ImGuiSelectableFlags.None, new Vector2(0, ImGui.GetTextLineHeight())))
+                                selectedRouteIndex = i;
+                            DrawHighlightedLabel(textPos, routeLabel, route.Name.Length);
                         }
+                        else if (ImGui.Selectable($"{routeLabel}###{i}", i == selectedRouteIndex))
+                            selectedRouteIndex = i;
+                        //if (ImRaii.ContextPopup($"{route.Name}{i}"))
+                        //{
+                        //    selectedRouteIndex = i;
+                        //    ContextMenuRoute(routeSource[i]);
+                        //}
                     }
                 }
-                _searchChanged = false;
             }
         }
+        _searchChanged = false;
     }
 
     // 只比對前 searchableLength 個字（路線名），「(n 步)」後綴不會被標色。
@@ -484,13 +570,46 @@ public class GatherWindow : Window, IDisposable {
                 }
             }
 
-            using (ImRaii.Child("waypoints")) {
-                for (var i = 0; i < route.Waypoints.Count; ++i) {
-                    var wp = route.Waypoints[i];
-                    foreach (var wn in _tree.Node($"#{i + 1}: [x: {wp.Position.X:f0}, y: {wp.Position.Y:f0}, z: {wp.Position.Z:f0}] ({wp.Movement}) {(wp.InteractWithOID != 0 ? $" @ {wp.InteractWithName} ({wp.InteractWithOID:X})" : "")}###{i}", color: wp.IsPhantom ? ImGuiColors.HealerGreen.ToHex() : 0xffffffff, contextMenu: () => ContextMenuWaypoint(route, i)))
-                        DrawWaypoint(wp);
-                }
-            }
+            using (ImRaii.Child("waypoints"))
+                DrawWaypointList(route);
+        }
+    }
+
+    // 航點標籤與右鍵選單委派依航點索引快取；標籤用到的欄位有任何不同就照原本的寫法重組。
+    // 委派讀 _waypointListRoute：它只在 RawNode 內同步呼叫，當下就是正在畫的這條路線。
+    private sealed class WaypointRow {
+        public Vector3 Position;
+        public Movement Movement;
+        public uint Oid;
+        public string? Name, Label;
+        public System.Action ContextMenu = null!;
+    }
+    private readonly List<WaypointRow> _waypointRows = [];
+    private Route? _waypointListRoute;
+
+    private WaypointRow WaypointRowFor(int i, Waypoint wp) {
+        while (_waypointRows.Count <= i) {
+            var k = _waypointRows.Count;
+            _waypointRows.Add(new() { ContextMenu = () => ContextMenuWaypoint(_waypointListRoute!, k) });
+        }
+        var row = _waypointRows[i];
+        if (row.Label == null || !SameBits(row.Position, wp.Position) || row.Movement != wp.Movement || row.Oid != wp.InteractWithOID || row.Name != wp.InteractWithName) {
+            row.Position = wp.Position;
+            row.Movement = wp.Movement;
+            row.Oid = wp.InteractWithOID;
+            row.Name = wp.InteractWithName;
+            row.Label = $"#{i + 1}: [x: {wp.Position.X:f0}, y: {wp.Position.Y:f0}, z: {wp.Position.Z:f0}] ({wp.Movement}) {(wp.InteractWithOID != 0 ? $" @ {wp.InteractWithName} ({wp.InteractWithOID:X})" : "")}###{i}";
+        }
+        return row;
+    }
+
+    private void DrawWaypointList(Route route) {
+        _waypointListRoute = route;
+        for (var i = 0; i < route.Waypoints.Count; ++i) {
+            var wp = route.Waypoints[i];
+            var row = WaypointRowFor(i, wp);
+            foreach (var wn in _tree.Node(row.Label!, color: wp.IsPhantom ? ImGuiColors.HealerGreen.ToHex() : 0xffffffff, contextMenu: row.ContextMenu))
+                DrawWaypoint(wp);
         }
     }
 
