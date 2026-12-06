@@ -10,6 +10,12 @@ public sealed class RouteDutyPause
 {
     public enum Decision { None, Pause, Resume, Cancel }
 
+    /// <summary>最近一次作廢待接續的原因分類（給呼叫端決定要不要提示使用者）。</summary>
+    public enum CancelKind { None, Cleared, RouteStopped, Unpaused, TooLong, OtherMap, ResumeOff }
+
+    /// <summary>路線停在暫停、要使用者自己接續的那幾種（自己停掉路線、暫停已被解除的不必提示）。</summary>
+    public static bool NeedsNotice(CancelKind kind) => kind is CancelKind.TooLong or CancelKind.OtherMap or CancelKind.ResumeOff;
+
     /// <summary>從暫停那一刻起算，超過就不接續（路線維持暫停）。</summary>
     public const long MaxPauseMs = 60 * 60_000;
 
@@ -36,6 +42,7 @@ public sealed class RouteDutyPause
     public long Since { get; private set; }
     /// <summary>最近一次 <see cref="Decision.Pause"/> 的原因，或最近一次 <see cref="Decision.Cancel"/> 的原因。</summary>
     public string Reason { get; private set; } = string.Empty;
+    public CancelKind LastCancel { get; private set; }
 
     private bool _seeded;
     private bool _prevInDuty;
@@ -50,6 +57,7 @@ public sealed class RouteDutyPause
             return false;
         Pending = false;
         Reason = reason;
+        LastCancel = CancelKind.Cleared;
         return true;
     }
 
@@ -82,11 +90,11 @@ public sealed class RouteDutyPause
     private Decision ObservePending(in Frame f, bool resumeEnabled)
     {
         if (!f.RouteRunning)
-            return Cancel("路線已停止");
+            return Cancel("路線已停止", CancelKind.RouteStopped);
         if (!f.Paused)
-            return Cancel("暫停被解除（使用者或別的插件）");
+            return Cancel("暫停被解除（使用者或別的插件）", CancelKind.Unpaused);
         if (f.Now - Since > MaxPauseMs)
-            return Cancel($"暫停超過 {MaxPauseMs / 60_000} 分鐘");
+            return Cancel($"暫停超過 {MaxPauseMs / 60_000} 分鐘", CancelKind.TooLong);
 
         if (f.InDuty || f.PopShown || f.BetweenAreas || !f.PlayerReady) {
             _settleSince = 0;
@@ -98,7 +106,7 @@ public sealed class RouteDutyPause
             _settleSince = 0;
             if (_otherMapSince == 0)
                 _otherMapSince = f.Now;
-            return f.Now - _otherMapSince >= OtherMapGraceMs ? Cancel("回到的是別張地圖") : Decision.None;
+            return f.Now - _otherMapSince >= OtherMapGraceMs ? Cancel("回到的是別張地圖", CancelKind.OtherMap) : Decision.None;
         }
 
         _otherMapSince = 0;
@@ -107,16 +115,17 @@ public sealed class RouteDutyPause
         if (f.Now - _settleSince < ResumeSettleMs)
             return Decision.None;
         if (!resumeEnabled)
-            return Cancel("沒開「回到原地圖後自動接續」");
+            return Cancel("沒開「回到原地圖後自動接續」", CancelKind.ResumeOff);
         Pending = false;
         Reason = string.Empty;
         return Decision.Resume;
     }
 
-    private Decision Cancel(string reason)
+    private Decision Cancel(string reason, CancelKind kind)
     {
         Pending = false;
         Reason = reason;
+        LastCancel = kind;
         return Decision.Cancel;
     }
 }

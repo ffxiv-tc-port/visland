@@ -569,7 +569,10 @@ public class GatherRouteExec : IDisposable {
                 ResumeAfterDuty();
                 break;
             case RouteDutyPause.Decision.Cancel:
-                Service.Log.Information($"[副本暫停] 不接續路線「{CurrentRoute?.Name}」：{_duty.Reason}（暫停時地圖 {TerritoryLabel(_duty.Territory)}，目前地圖 {TerritoryLabel(Player.Territory)}）");
+                var notice = RouteDutyPause.NeedsNotice(_duty.LastCancel);
+                Service.Log.Information($"[副本暫停] 不接續路線「{CurrentRoute?.Name}」：{_duty.Reason}（暫停時地圖 {TerritoryLabel(_duty.Territory)}，目前地圖 {TerritoryLabel(Player.Territory)}）{(notice ? "；已在聊天欄提示，路線維持暫停" : "")}");
+                if (notice)
+                    NotifyDutyResumeCancelled();
                 break;
         }
     }
@@ -607,6 +610,15 @@ public class GatherRouteExec : IDisposable {
         Paused = false;
         SetState(State.None);
         Service.Log.Information($"[副本暫停] 出本回到原地圖，路線「{CurrentRoute.Name}」從第 {CurrentWaypoint + 1} 步（航點 #{CurrentWaypoint}）接續；地圖 {TerritoryLabel(Player.Territory)}");
+    }
+
+    private void NotifyDutyResumeCancelled() {
+        var why = _duty.LastCancel switch {
+            RouteDutyPause.CancelKind.TooLong => "it was paused for more than ?? minutes".Loc(RouteDutyPause.MaxPauseMs / 60_000),
+            RouteDutyPause.CancelKind.OtherMap => "you came back to a different map".Loc(),
+            _ => "auto-resume after a duty is turned off".Loc(),
+        };
+        Service.ChatGui.Print($"[{Service.Interface.InternalName}] " + "Route \"??\" stays paused after the duty because ??. Resume it with the play button in the gathering window or /visland resume.".Loc(CurrentRoute?.Name, why));
     }
 
     private void CancelDutyResume(string reason) {
