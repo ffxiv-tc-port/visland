@@ -132,14 +132,22 @@ public sealed unsafe class IslandTour : IDisposable {
     public void Stop(string reason) {
         if (!Running)
             return;
-        if (_phase == Phase.Moving)
-            Service.Navmesh.StopMovement();
+        // 先交回租約、改階段：停 vnavmesh 擲例外時巡島也已經停了（急停接著還要停採集路線）。
+        var wasMoving = _phase == Phase.Moving;
         _locks.Release();
         _phase = Phase.Idle;
         _issuedTarget = null;
         Status = string.Empty;
         LastResult = $"巡島停止：{reason}";
         Service.Log.Information($"[巡島] 停止：{reason}");
+        if (wasMoving) {
+            try {
+                Service.Navmesh.StopMovement();
+            }
+            catch (Exception ex) {
+                Service.Log.Information($"[巡島] 停止時停 vnavmesh 移動失敗：{ex.GetType().Name}: {ex.Message}");
+            }
+        }
     }
 
     private void Fail(string message) => Stop(message);
@@ -168,7 +176,10 @@ public sealed unsafe class IslandTour : IDisposable {
         if (!Running)
             return;
 
-        _locks.Tick();
+        if (_locks.Tick() is { } lost) {
+            Fail(lost);
+            return;
+        }
         if (!Player.Available) {
             Fail("角色目前不可操作（讀取中或倒地）。");
             return;

@@ -35,8 +35,19 @@ public class VislandIPC {
                 Service.IslandTour.RequestStop();
                 IpcFrameworkGate.Run("visland.StopAll", () => {
                     Service.Log.Information($"[visland] 收到急停（{source}）：停止一鍵巡島與採集路線。");
-                    Service.IslandTour.Stop($"急停（{source}）");
-                    Service.RouteExec.Finish();
+                    // 兩個停止各自接住：前一個擲例外也要停得到後一個。
+                    try {
+                        Service.IslandTour.Stop($"急停（{source}）");
+                    }
+                    catch (System.Exception ex) {
+                        Service.Log.Error(ex, "[visland] 急停：停止一鍵巡島時擲例外");
+                    }
+                    try {
+                        Service.RouteExec.Finish();
+                    }
+                    catch (System.Exception ex) {
+                        Service.Log.Error(ex, "[visland] 急停：停止採集路線時擲例外");
+                    }
                 });
             });
         Service.Interface.GetIpcProvider<string, bool, object>("visland.StartRoute")

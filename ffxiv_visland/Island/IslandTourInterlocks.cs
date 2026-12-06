@@ -21,6 +21,11 @@ internal sealed class IslandTourInterlocks {
 
     private Guid _lease;
     private long _nextRenewMs;
+    // 開始時 YesAlready 的狀態：途中租約沒了、或途中才載入（沒有租約）＝它可能和 visland 同時按，巡島要停。
+    private bool _yaLoadedAtStart;
+    private bool _yaHeldAtStart;
+    private long _nextLoadCheckMs;
+    private const long LoadCheckEveryMs = 1_000;
     private bool _textAdvanceLocked;
     // 持有期間快取並保留一次登記：DataShare 在還有人登記時不移除條目，TextAdvance 重新載入拿到的仍是同一個集合。
     private HashSet<string>? _textAdvanceSet;
@@ -36,7 +41,10 @@ internal sealed class IslandTourInterlocks {
     /// <returns>壓不住時回 false，<paramref name="failure"/> 是給使用者看的原因；已經拿到的會先放回去。</returns>
     public bool TryAcquire(out string failure) {
         failure = string.Empty;
-        if (IsLoaded("YesAlready")) {
+        _yaLoadedAtStart = IsLoaded("YesAlready");
+        _yaHeldAtStart = false;
+        _nextLoadCheckMs = Environment.TickCount64 + LoadCheckEveryMs;
+        if (_yaLoadedAtStart) {
             try {
                 _lease = _yaAcquire.InvokeFunc(Owner, LeaseMs);
             }
@@ -49,6 +57,7 @@ internal sealed class IslandTourInterlocks {
                 return false;
             }
             _nextRenewMs = Environment.TickCount64 + RenewEveryMs;
+            _yaHeldAtStart = true;
         }
 
         if (IsLoaded("TextAdvance")) {
@@ -69,7 +78,20 @@ internal sealed class IslandTourInterlocks {
     public bool MayClickTalk => !_textAdvanceLocked || Service.Framework.LastUpdateUTC > _textAdvanceAddedInFrame;
 
     /// <summary>每幀叫；TextAdvance 的名單每幀補回（它重新載入會清空），YesAlready 租約每 20 秒續一次，續不到就重拿一把。</summary>
-    public void Tick() {
+    /// <returns>null＝照常；否則是巡島該停下的原因（YesAlready 已經壓不住）。</returns>
+    public string? Tick() {
+        RefreshLocks();
+        if (_yaHeldAtStart && _lease == Guid.Empty)
+            return "YesAlready 的暫停租約續不回來，為了不和它同時按選單，巡島停止。";
+        if (!_yaLoadedAtStart && Environment.TickCount64 >= _nextLoadCheckMs) {
+            _nextLoadCheckMs = Environment.TickCount64 + LoadCheckEveryMs;
+            if (IsLoaded("YesAlready"))
+                return "巡島途中 YesAlready 載入了（沒有暫停它），為了不和它同時按選單，巡島停止。";
+        }
+        return null;
+    }
+
+    private void RefreshLocks() {
         if (_textAdvanceLocked && TryAddToTextAdvance() && !_textAdvanceReAddLogged) {
             _textAdvanceReAddLogged = true;
             Service.Log.Information("[巡島] TextAdvance 的停止清單裡沒有 visland 了（它可能重新載入過），已補回。");
