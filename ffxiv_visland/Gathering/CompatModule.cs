@@ -42,8 +42,14 @@ internal class CompatModule {
             }
         }
 
-        if (!PurificationManager.ListenersActive)
+        if (RouteDB.PurifyCollectables)
             PurificationManager.EnableListeners();
+        else
+            PurificationManager.DisableListeners();
+        if (RouteDB.ExtractMateria)
+            SpiritbondManager.EnableListeners();
+        else
+            SpiritbondManager.DisableListeners();
 
         OverrideAFK.ResetTimers();
     }
@@ -52,5 +58,6 @@ internal class CompatModule {
         _ownsGatherModeMenu = false;
         _reportedUserMenu = false;
         PurificationManager.DisableListeners();
+        SpiritbondManager.DisableListeners();
     }
 }

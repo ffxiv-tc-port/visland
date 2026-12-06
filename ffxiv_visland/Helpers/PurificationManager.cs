@@ -51,6 +51,7 @@ internal class PurificationManager {
     public static void EnableListeners() {
         if (!ListenersActive) {
             Service.Log.Debug("Enabling PurifyResult listeners");
+            Service.AddonLifecycle.RegisterListener(AddonEvent.PreSetup, "PurifyResult", ResultsPreSetup);
             Service.AddonLifecycle.RegisterListener(AddonEvent.PostSetup, "PurifyResult", ResultsSetup);
             ListenersActive = true;
         }
@@ -59,8 +60,10 @@ internal class PurificationManager {
     public static void DisableListeners() {
         if (ListenersActive) {
             Service.Log.Debug("Disabling PurifyResult listeners");
+            Service.AddonLifecycle.UnregisterListener(ResultsPreSetup);
             Service.AddonLifecycle.UnregisterListener(ResultsSetup);
             ListenersActive = false;
+            _handsOff = false;
         }
     }
 
@@ -68,8 +71,17 @@ internal class PurificationManager {
     //    呼叫順序不可依賴,所以 AddonPressGuard 的 PostSetup 解除軌帶了同幀豁免
     //    (只清「不是這一幀才登記的」紀錄),否則守衛自己的 PostSetup 會把剛登記的紀錄清掉。
     private static void ResultsSetup(AddonEvent type, AddonArgs args) {
-        AtkCallback.Fire(args.AddonName, false, "CloseResult", 0);
+        var handsOff = _handsOff;
+        _handsOff = false;
+        if (!handsOff)
+            AtkCallback.Fire(args.AddonName, false, "CloseResult", 0);
     }
+
+    // PreSetup 與 PostSetup 在同一次 Setup 呼叫裡依序跑，這個旗標只活在兩者之間。
+    private static bool _handsOff;
+
+    private static void ResultsPreSetup(AddonEvent type, AddonArgs args)
+        => _handsOff = YesAlreadyBother.PauseFor(args.AddonName, "PurifyResult", "PurifyResultAutomatic") == YesAlreadyBother.Outcome.HandsOff;
 
     // 精選任務沒解：PurifyAllTask 一進去就回「完成」，路線下一幀又排一次＝永遠走不到下一步，所以視同沒東西可精選。
     public static bool CanPurifyAny() => QuestManager.IsQuestComplete(67633) && GetPurifyableItems().Count > 0;

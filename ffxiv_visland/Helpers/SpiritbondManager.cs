@@ -1,4 +1,6 @@
-﻿using FFXIVClientStructs.FFXIV.Client.Game;
+﻿using Dalamud.Game.Addon.Lifecycle;
+using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using System;
 
@@ -57,7 +59,35 @@ public static unsafe class SpiritbondManager {
         }
     }
 
+    public static bool ListenersActive;
+
+    public static void EnableListeners() {
+        if (ListenersActive)
+            return;
+        Service.AddonLifecycle.RegisterListener(AddonEvent.PreSetup, "MaterializeDialog", DialogPreSetup);
+        ListenersActive = true;
+    }
+
+    public static void DisableListeners() {
+        if (!ListenersActive)
+            return;
+        Service.AddonLifecycle.UnregisterListener(DialogPreSetup);
+        ListenersActive = false;
+        _dialogHandsOff = false;
+    }
+
+    // 這一扇確認框 visland 不按（請 YesAlready 讓開失敗）；下一扇的 PreSetup 重新判。
+    private static bool _dialogHandsOff;
+
+    private static void DialogPreSetup(AddonEvent type, AddonArgs args) {
+        // 只在 visland 自己的精製工作進行中才協調；使用者自己開的確認框照舊交給 YesAlready。
+        _dialogHandsOff = Service.TaskManager.CurrentStepName == "ExtractMateria"
+            && YesAlreadyBother.PauseFor(args.AddonName, "MaterializeDialog") == YesAlreadyBother.Outcome.HandsOff;
+    }
+
     public static unsafe void ConfirmMateriaDialog() {
+        if (_dialogHandsOff)
+            return;
         try {
             AtkCallback.Fire("MaterializeDialog", true, "Confirm", 0);
         }
