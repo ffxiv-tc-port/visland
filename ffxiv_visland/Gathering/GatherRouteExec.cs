@@ -91,6 +91,7 @@ public class GatherRouteExec : IDisposable {
     private GatherRouteDB.Waypoint? _manualMoveWaypoint;
 
     private readonly RouteStuckWatch _stuck = new();
+    private GatherRouteDB.Waypoint? _toleranceLoggedFor;
     private GatherRouteDB.Waypoint? _stuckWaypoint;
 
     /// <summary>往目前航點這一段的移動狀態；換航點、開始、停止都整份重設。只在 framework 執行緒讀寫。</summary>
@@ -251,10 +252,15 @@ public class GatherRouteExec : IDisposable {
         System.Diagnostics.Debug.Assert(CurrentRoute != null);
         var wp = CurrentRoute.Waypoints[CurrentWaypoint];
         var toWaypoint = wp.Position - Player.Object!.Position;
-        var needToGetCloser = toWaypoint.LengthSquared() > wp.Radius * wp.Radius;
+        var arrival = WaypointArrival.Check(Player.Object.Position, wp.Position, wp.Radius);
+        var needToGetCloser = arrival == WaypointArrival.Result.NotYet;
         Pathfind = wp.Pathfind;
         if (!ReferenceEquals(_leg.Waypoint, wp))
             ResetLeg(wp);
+        if (arrival == WaypointArrival.Result.ReachedByTolerance && !ReferenceEquals(_toleranceLoggedFor, wp)) {
+            _toleranceLoggedFor = wp;
+            Service.Log.Information($"[路線到點] 航點 #{CurrentWaypoint}（{wp.Position:F1}）靠高差容差判到點：水平 {new Vector2(toWaypoint.X, toWaypoint.Z).Length():F2} 米、高差 {toWaypoint.Y:F2} 米、半徑 {wp.Radius:F1}、容差 {WaypointArrival.VerticalTolerance:F1}；目前位置 {Player.Position:F1}");
+        }
 
         // check if phantom waypoints have invalid interact data (i.e. from being added outside the object table distance)
         if (wp.IsPhantom && wp.InteractWithOID == 0) {
@@ -634,6 +640,7 @@ public class GatherRouteExec : IDisposable {
         _mountWatch.Reset();
         _interactWatch.Reset();
         _lowMaxGpWatch.Reset();
+        _toleranceLoggedFor = null;
     }
 
     /// <summary>回 true＝上坐騎原地重試太久，已停下路線。戰鬥中不計時（打完自然上得去）；只在「要先上坐騎才能走」的分支呼叫。</summary>
