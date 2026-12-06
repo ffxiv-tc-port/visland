@@ -47,12 +47,12 @@ public static class UICombo {
     public static bool Int(string label, string[] values, ref int v, Func<int, bool> filter) {
         var res = false;
         ImGui.SetNextItemWidth(200);
-        if (ImRaii.Combo(label, v < values.Length ? values[v] : v.ToString())) {
-            for (var i = 0; i < values.Length; ++i) {
-                if (filter(i) && ImGui.Selectable(values[i], v == i)) {
-                    v = i;
-                    res = true;
-                }
+        using var combo = ImRaii.Combo(label, v < values.Length ? values[v] : v.ToString());
+        if (!combo) return false;
+        for (var i = 0; i < values.Length; ++i) {
+            if (filter(i) && ImGui.Selectable(values[i], v == i)) {
+                v = i;
+                res = true;
             }
         }
         return res;
@@ -199,7 +199,6 @@ public static class UICombo {
             if (ImGui.Selectable(toName(row), hovered) || enterClicked && hovered) {
                 selected = row;
                 ImGui.PopID();
-                ImGui.EndCombo();
                 return true;
             }
             ImGui.PopID();
