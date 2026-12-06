@@ -317,6 +317,7 @@ public class GatherRouteDB : Configuration.Node {
                 import = JsonConvert.DeserializeObject<Route>(data);
             if (import == null)
                 return;
+            NormalizeImported(import);
 
             // Unknown / obsolete waypoint keys are ignored by Newtonsoft (MissingMemberHandling.Ignore).
             if (import.Waypoints.Any(x => (x.Pathfind || x.Interaction == InteractionType.NodeScan) && !Service.Navmesh.IsEnabled))
@@ -325,10 +326,27 @@ public class GatherRouteDB : Configuration.Node {
             routeDB.Routes.Add(import);
             routeDB.NotifyModified();
         }
-        catch (JsonReaderException ex) {
+        // 匯入鈕在 Draw 裡：任何格式錯（不只 JSON 語法錯，還有 GZip、型別不符）都在這裡收掉，不從 Draw 擲出。
+        catch (Exception ex) {
             Service.ChatGui.PrintError($"Failed to import route: {ex.Message}");
             Service.Log.Error(ex, "Failed to import route");
         }
+    }
+
+    // JSON 裡寫明 null 會蓋掉欄位預設值：名字為 null 的路線搜尋時 NRE、下次讀檔整條被略過，所以匯入當下補回預設。
+    private static void NormalizeImported(Route import) {
+        var filled = new List<string>();
+        if (import.Name == null) { import.Name = "Imported route".Loc(); filled.Add("Name"); }
+        if (import.Group == null) { import.Group = ""; filled.Add("Group"); }
+        if (import.Waypoints == null) { import.Waypoints = []; filled.Add("Waypoints"); }
+        if (import.Waypoints.RemoveAll(w => w == null) > 0)
+            filled.Add("Waypoints[]");
+        foreach (var w in import.Waypoints) {
+            w.InteractWithName ??= "";
+            w.RouteName ??= "";
+        }
+        if (filled.Count > 0)
+            Service.ChatGui.Print($"[{Service.Interface.InternalName}] " + "The imported route had empty fields (??); they were filled with defaults.".Loc(string.Join(", ", filled)));
     }
 }
 
