@@ -142,7 +142,8 @@ public sealed unsafe class IslandTour : IDisposable {
         Service.Log.Information($"[巡島] 停止：{reason}");
         if (wasMoving) {
             try {
-                Service.Navmesh.StopMovement();
+                if (!Service.Navmesh.TryStopOwned())
+                    Service.Navmesh.StopMovement();
             }
             catch (Exception ex) {
                 Service.Log.Information($"[巡島] 停止時停 vnavmesh 移動失敗：{ex.GetType().Name}: {ex.Message}");
@@ -280,7 +281,7 @@ public sealed unsafe class IslandTour : IDisposable {
     private void MoveTo(Vector3 dest) {
         _dest = dest;
         var target = Service.Navmesh.QueryMeshNearestPoint(dest, 3, 5) ?? dest;
-        if (!Service.Navmesh.PathfindAndMoveTo(target, false)) {
+        if (!Service.Navmesh.PathfindAndMoveToOwned(target, false)) {
             Fail($"{Here}：vnavmesh 沒有接受移動請求。");
             return;
         }
@@ -302,12 +303,12 @@ public sealed unsafe class IslandTour : IDisposable {
         var busy = Service.Navmesh.IsRunning() || Service.Navmesh.PathfindInProgress();
         switch (JudgeMove(inRange, busy, Elapsed, MoveGraceMs, MoveTimeoutMs)) {
             case MoveVerdict.Arrived:
-                if (busy)
+                if (busy && !Service.Navmesh.TryStopOwned())
                     Service.Navmesh.StopMovement();
                 Enter(Phase.Arrive, "到了，準備說話");
                 break;
             case MoveVerdict.Failed:
-                if (busy)
+                if (busy && !Service.Navmesh.TryStopOwned())
                     Service.Navmesh.StopMovement();
                 var far = Vector3.Distance(Player.Position, _dest) > 8;
                 Fail(Elapsed > MoveTimeoutMs
@@ -333,7 +334,7 @@ public sealed unsafe class IslandTour : IDisposable {
         }
         if (Service.Navmesh.IsRunning()) {
             // 別的插件在這幾秒內送的路徑不停，等它走完或到逾時失敗。
-            if (IsOwnPathRunning())
+            if (!Service.Navmesh.TryStopOwned() && IsOwnPathRunning())
                 Service.Navmesh.Stop();
             return;
         }
@@ -355,7 +356,7 @@ public sealed unsafe class IslandTour : IDisposable {
         Enter(Phase.Dialog, $"和{npc.Name.TextValue}說話");
     }
 
-    // 這一站自己送過移動、而且目前路徑的終點（只比 X/Z）落在送出的目的地附近才算自己的；問不到 vnavmesh＝不是。
+    // 舊版 vnavmesh（沒有帶擁有者的端點）才用：這一站自己送過移動、而且目前路徑的終點（只比 X/Z）落在送出的目的地附近才算自己的；問不到 vnavmesh＝不是。
     private bool IsOwnPathRunning() {
         if (_issuedTarget is not { } dest)
             return false;

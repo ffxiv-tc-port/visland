@@ -675,7 +675,7 @@ public class GatherRouteExec : IDisposable {
     // 只停自己交給 vnavmesh 的路徑：Path.Stop 會停掉任何人送的路徑，不是自己的就不碰。
     // 自己的算路一律走 CancelLegQuery，不送會取消別的插件算路的 Nav.PathfindCancelAll。
     private void StopOwnNavPath() {
-        if (_ownNavPath && Service.Navmesh.IsRunning())
+        if (_ownNavPath && !Service.Navmesh.TryStopOwned() && Service.Navmesh.IsRunning())
             Service.Navmesh.Stop();
         _ownNavPath = false;
     }
@@ -881,7 +881,7 @@ public class GatherRouteExec : IDisposable {
             Player.Sprint();
         var mountNow = wp.Movement == GatherRouteDB.Movement.MountNoFly && !Player.Mounted && _leg.Walk != true;
         SetState(mountNow ? State.Mounting : State.Moving);
-        Service.Navmesh.MoveTo(path!, fly);
+        Service.Navmesh.MoveToOwned(path!, fly);
         _ownNavPath = true;
         _leg.NavSent = true;
         _leg.PathEnd = path![^1];

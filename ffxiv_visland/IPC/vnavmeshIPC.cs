@@ -33,6 +33,12 @@ public class NavmeshIPC {
     private readonly ICallGateSubscriber<Vector3, bool, bool> _pathfindAndMoveTo;
     private readonly ICallGateSubscriber<bool> _pathfindInProgress;
     private readonly ICallGateSubscriber<List<Vector3>> _pathListWaypoints;
+    private readonly ICallGateSubscriber<List<Vector3>, bool, string, object> _pathMoveToOwned;
+    private readonly ICallGateSubscriber<string, bool> _pathStopIfOwner;
+    private readonly ICallGateSubscriber<Vector3, bool, string, bool> _pathfindAndMoveToOwned;
+
+    /// <summary>交給 vnavmesh 的移動一律帶這個擁有者，停的時候只停自己的。</summary>
+    public const string Owner = "visland";
 
     public NavmeshIPC() {
         _navIsReady = Service.Interface.GetIpcSubscriber<bool>($"{Name}.Nav.IsReady");
@@ -59,6 +65,9 @@ public class NavmeshIPC {
         _pathfindAndMoveTo = Service.Interface.GetIpcSubscriber<Vector3, bool, bool>($"{Name}.SimpleMove.PathfindAndMoveTo");
         _pathfindInProgress = Service.Interface.GetIpcSubscriber<bool>($"{Name}.SimpleMove.PathfindInProgress");
         _pathListWaypoints = Service.Interface.GetIpcSubscriber<List<Vector3>>($"{Name}.Path.ListWaypoints");
+        _pathMoveToOwned = Service.Interface.GetIpcSubscriber<List<Vector3>, bool, string, object>($"{Name}.Path.MoveToOwned");
+        _pathStopIfOwner = Service.Interface.GetIpcSubscriber<string, bool>($"{Name}.Path.StopIfOwner");
+        _pathfindAndMoveToOwned = Service.Interface.GetIpcSubscriber<Vector3, bool, string, bool>($"{Name}.SimpleMove.PathfindAndMoveToOwned");
     }
 
     public bool IsEnabled => _navIsReady.HasFunction;
@@ -96,6 +105,28 @@ public class NavmeshIPC {
     public bool PathfindInProgress() => _pathfindInProgress.HasFunction && _pathfindInProgress.InvokeFunc();
     /// <summary>目前路徑剩下的路徑點（最後一個＝終點）；端點不存在回 null。</summary>
     public List<Vector3>? ListWaypoints() => _pathListWaypoints.HasFunction ? _pathListWaypoints.InvokeFunc() : null;
+
+    /// <summary>vnavmesh 有帶擁有者的一組端點（送路徑與只停自己的成對出現才用）。</summary>
+    public bool HasOwnedEndpoints => _pathStopIfOwner.HasFunction && _pathMoveToOwned.HasAction && _pathfindAndMoveToOwned.HasFunction;
+
+    // 以下三支：有帶擁有者的端點就用（只停擁有者是 visland 的路徑、排隊或算路中的請求，別的插件的不碰）；舊版 vnavmesh 退回原本的做法。
+    public void MoveToOwned(List<Vector3> waypoints, bool fly) {
+        if (HasOwnedEndpoints)
+            _pathMoveToOwned.InvokeAction(waypoints, fly, Owner);
+        else
+            MoveTo(waypoints, fly);
+    }
+
+    public bool PathfindAndMoveToOwned(Vector3 pos, bool fly)
+        => HasOwnedEndpoints ? _pathfindAndMoveToOwned.InvokeFunc(pos, fly, Owner) : PathfindAndMoveTo(pos, fly);
+
+    /// <returns>false＝舊版 vnavmesh 沒有這支端點、什麼都沒做，呼叫端照自己原本的停法。</returns>
+    public bool TryStopOwned() {
+        if (!_pathStopIfOwner.HasFunction)
+            return false;
+        _pathStopIfOwner.InvokeFunc(Owner);
+        return true;
+    }
 
     /// <summary>停掉自己送出的移動：還在算的尋路先取消（只送 Path.Stop 攔不住算完後才開走的那一筆），再停已在走的路徑。</summary>
     public void StopMovement() {
