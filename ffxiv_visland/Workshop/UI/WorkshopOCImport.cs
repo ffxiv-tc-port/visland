@@ -71,12 +71,46 @@ public unsafe class WorkshopOCImport {
         return names;
     }
 
+    // 契約：擲例外的那一項回報一次後移出佇列（否則每幀從 PreOpenCheck 重擲、排程分頁一直停用）；
+    // 同一項等超過 PendingTimeoutMs（島上資料一直沒到）就清掉整個佇列並回報一次——後面的項目都依賴那份資料。
+    private const long PendingTimeoutMs = 30_000;
+    private Func<bool>? _pendingHead;
+    private long _pendingHeadSince;
+
     public void Update() {
-        // Runs every frame from PreOpenCheck, window open or not; skip the LINQ iterator when idle.
+        // Runs every frame from PreOpenCheck, window open or not; skip the work when idle.
         if (_pendingActions.Count == 0)
             return;
-        var numDone = _pendingActions.TakeWhile(f => f()).Count();
+        var numDone = 0;
+        while (numDone < _pendingActions.Count) {
+            bool done;
+            try {
+                done = _pendingActions[numDone]();
+            }
+            catch (Exception ex) {
+                ReportError("Error: ??".Loc(ex.Message));
+                done = true;
+            }
+            if (!done)
+                break;
+            ++numDone;
+        }
         _pendingActions.RemoveRange(0, numDone);
+        if (_pendingActions.Count == 0) {
+            _pendingHead = null;
+            return;
+        }
+
+        var now = Environment.TickCount64;
+        if (!ReferenceEquals(_pendingHead, _pendingActions[0])) {
+            _pendingHead = _pendingActions[0];
+            _pendingHeadSince = now;
+        }
+        else if (now - _pendingHeadSince > PendingTimeoutMs) {
+            _pendingActions.Clear();
+            _pendingHead = null;
+            ReportError("Island data did not arrive within ?? seconds; nothing was changed. Try again.".Loc(PendingTimeoutMs / 1000));
+        }
     }
 
     public void Draw() {
