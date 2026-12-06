@@ -127,7 +127,7 @@ public static class FavourIntegration {
                 continue;
             var day = days[cycle];
             EnsureWorkshopSlots(day, 2);
-            day.Workshops[1] = remaining.Dequeue();
+            day.Workshops[^1] = remaining.Dequeue();
         }
 
         // Grow to 3 then 4 distinct workshop schedules on low-value days (keeps main + prior overrides).
