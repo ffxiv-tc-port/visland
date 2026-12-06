@@ -787,7 +787,7 @@ public class GatherWindow : Window, IDisposable {
 
         if (ImGui.MenuItem("Insert step above".Loc())) {
             _postDraw.Add(() => {
-                if (i > 0 && i < r.Waypoints.Count) {
+                if (i >= 0 && i < r.Waypoints.Count) {
                     if (Exec.CurrentRoute == r)
                         Exec.Finish();
                     if (Service.ObjectTable.LocalPlayer != null) {
@@ -799,7 +799,7 @@ public class GatherWindow : Window, IDisposable {
         }
         if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) {
             _postDraw.Add(() => {
-                if (i > 0 && i < r.Waypoints.Count) {
+                if (i >= 0 && i < r.Waypoints.Count) {
                     if (Exec.CurrentRoute == r)
                         Exec.Finish();
                     if (target != null) {
@@ -812,7 +812,7 @@ public class GatherWindow : Window, IDisposable {
 
         if (ImGui.MenuItem("Insert step below".Loc())) {
             _postDraw.Add(() => {
-                if (i > 0 && i < r.Waypoints.Count) {
+                if (i >= 0 && i < r.Waypoints.Count) {
                     if (Exec.CurrentRoute == r)
                         Exec.Finish();
                     if (Service.ObjectTable.LocalPlayer != null) {
@@ -824,7 +824,7 @@ public class GatherWindow : Window, IDisposable {
         }
         if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) {
             _postDraw.Add(() => {
-                if (i > 0 && i < r.Waypoints.Count) {
+                if (i >= 0 && i < r.Waypoints.Count) {
                     if (Exec.CurrentRoute == r)
                         Exec.Finish();
                     if (target != null) {

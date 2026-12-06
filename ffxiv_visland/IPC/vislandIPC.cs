@@ -57,7 +57,7 @@ public class VislandIPC {
                 var (_, json) = Utils.FromCompressedBase64(route);
                 var parsed = JsonConvert.DeserializeObject<GatherRouteDB.Route>(json);
                 if (parsed != null)
-                    IpcFrameworkGate.Run("visland.StartRoute", () => Service.RouteExec.Start(parsed, 0, true, !once));
+                    IpcFrameworkGate.Run("visland.StartRoute", () => Service.RouteExec.Start(parsed, 0, true, !once, parsed.Waypoints?.FirstOrDefault()?.Pathfind ?? false));
             });
         // 🔴 這一支整段都要進閘門：Items 的 getter 與 Gather() 都會解參原生 addon 指標並送
         //    FireCallback，在別的執行緒上做等於在讀遊戲每幀重建的記憶體。

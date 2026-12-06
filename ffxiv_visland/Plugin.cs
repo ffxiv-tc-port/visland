@@ -117,7 +117,7 @@ public sealed class Plugin : IDalamudPlugin {
         (var _, var json) = Utils.FromCompressedBase64(base64);
         var route = Newtonsoft.Json.JsonConvert.DeserializeObject<GatherRouteDB.Route>(json);
         if (route != null)
-            Service.RouteExec.Start(route, 0, true, !once);
+            Service.RouteExec.Start(route, 0, true, !once, route.Waypoints?.FirstOrDefault()?.Pathfind ?? false);
         else
             Service.Log.Warning($"Failed to deserialize route from clipboard: {base64}");
     }

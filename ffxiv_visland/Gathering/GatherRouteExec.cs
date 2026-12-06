@@ -269,7 +269,7 @@ public class GatherRouteExec : IDisposable {
 
         // check if phantom waypoints have invalid interact data (i.e. from being added outside the object table distance)
         if (wp.IsPhantom && wp.InteractWithOID == 0) {
-            var obj = Service.ObjectTable.FirstOrDefault(o => o?.ObjectKind == ObjectKind.GatheringPoint && o.IsTargetable && o?.Position.X - CurrentRoute.Waypoints[CurrentWaypoint].InteractWithPosition.X < 5 && o?.Position.Z - CurrentRoute.Waypoints[CurrentWaypoint].InteractWithPosition.Z < 5, null);
+            var obj = FindGatheringPointNear(wp.InteractWithPosition);
             if (obj != null) {
                 wp.InteractWithOID = obj.BaseId;
                 wp.InteractWithName = obj.Name.TextValue;
@@ -1023,16 +1023,24 @@ public class GatherRouteExec : IDisposable {
         var agent = AgentMap.Instance();
         if (agent == null)
             return [];
-        return [.. agent->MiniMapGatheringMarkers.ToArray()
-            .Where(x => x.MapMarker.IconId != 0)
-            .Select((marker, index) => {
-                var pos = new Vector3(marker.MapMarker.X / 16, Player.Position.Y, marker.MapMarker.Y / 16);
-                var dist = index > 0 ? Vector3.Distance(Service.ObjectTable.ElementAt(index - 1).Position, pos) : 0;
-                var obj = Service.ObjectTable.FirstOrDefault(o => o?.ObjectKind == ObjectKind.GatheringPoint && o.IsTargetable && o?.Position.X - CurrentRoute!.Waypoints[CurrentWaypoint].InteractWithPosition.X < 5 && o?.Position.Z - CurrentRoute.Waypoints[CurrentWaypoint].InteractWithPosition.Z < 5, null);
-                Service.Log.Debug($"Found {nameof(MiniMapGatheringMarker)} @ {pos} {(obj != null ? $"and matching object [{obj.BaseId}] {obj.Name.TextValue} @ {obj.Position}" : string.Empty)}");
-                return (Marker: marker, Position: obj != null ? obj.Position : pos, DistanceToLast: dist, Node: obj);
-            })];
+        var result = new List<(MiniMapGatheringMarker Marker, Vector3 Position, float DistanceToLast, IGameObject? Node)>();
+        Vector3? previous = null;
+        foreach (var marker in agent->MiniMapGatheringMarkers.ToArray()) {
+            if (marker.MapMarker.IconId == 0)
+                continue;
+            var pos = new Vector3(marker.MapMarker.X / 16, Player.Position.Y, marker.MapMarker.Y / 16);
+            // 「離上一個」＝上一個標記，配對對象＝靠近這個標記的採集點（不是目前航點）。
+            var dist = previous is { } prev ? Vector3.Distance(prev, pos) : 0;
+            previous = pos;
+            var obj = FindGatheringPointNear(pos);
+            Service.Log.Debug($"Found {nameof(MiniMapGatheringMarker)} @ {pos} {(obj != null ? $"and matching object [{obj.BaseId}] {obj.Name.TextValue} @ {obj.Position}" : string.Empty)}");
+            result.Add((marker, obj != null ? obj.Position : pos, dist, obj));
+        }
+        return result;
     }
+
+    private static IGameObject? FindGatheringPointNear(Vector3 pos)
+        => Service.ObjectTable.FirstOrDefault(o => o?.ObjectKind == ObjectKind.GatheringPoint && o.IsTargetable && MathF.Abs(o.Position.X - pos.X) < 5 && MathF.Abs(o.Position.Z - pos.Z) < 5, null);
     #endregion
 
     #region Error Checking
