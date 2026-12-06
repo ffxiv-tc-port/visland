@@ -164,8 +164,13 @@ unsafe class ExportWindow : UIAttachedWindow {
         var argsSpan = CollectionsMarshal.AsSpan(args);
         argsSpan[0].Int = numItems;
 
-        Service.Log.Info($"Exporting {numItems} items above {limit} limit (workshop reserve={_config.RespectWorkshopNeeds})...");
         var listener = *(AgentInterface**)((nint)agent + 0x18);
+        // 與除錯頁同一個前提：agent 還沒完全初始化時這個指標是 null，虛擬呼叫它＝攔不到的存取違規。
+        if (listener == null) {
+            Service.Log.Information($"[出口] 出口視窗的事件處理器還沒就緒，這次不出售（{numItems} 項）");
+            return;
+        }
+        Service.Log.Info($"Exporting {numItems} items above {limit} limit (workshop reserve={_config.RespectWorkshopNeeds})...");
         Utils.SynthesizeEvent(listener, 0, argsSpan);
     }
 

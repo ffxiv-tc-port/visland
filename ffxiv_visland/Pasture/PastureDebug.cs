@@ -55,7 +55,10 @@ public unsafe class PastureDebug {
 
         var agent = AgentMJIAnimalManagement.Instance();
         foreach (var n1 in _tree.Node($"Agent: {(nint)agent:X}", agent == null)) {
-            _tree.LeafNode($"OpHandler: {(nint)agent->OpHandler:X}, vtable=+{(nint)agent->OpHandler->VirtualTable - Service.SigScanner.Module.BaseAddress:X}, f10={*(nint*)((nint)agent->OpHandler + 0x10):X}");
+            if (agent->OpHandler != null)
+                _tree.LeafNode($"OpHandler: {(nint)agent->OpHandler:X}, vtable=+{(nint)agent->OpHandler->VirtualTable - Service.SigScanner.Module.BaseAddress:X}, f10={*(nint*)((nint)agent->OpHandler + 0x10):X}");
+            else
+                _tree.LeafNode("OpHandler: ?");
             _tree.LeafNode($"Dirtyness: data-ready={agent->DataInitialized}, need-update={agent->UpdateNeeded}");
             _tree.LeafNode($"Num pasture slots: {agent->NumPastureSlots}");
             _tree.LeafNode($"Cur ctx menu row: {agent->CurContextMenuRow}");

@@ -37,7 +37,10 @@ public unsafe class FarmDebug {
         var agent = AgentMJIFarmManagement.Instance();
         foreach (var n1 in _tree.Node($"Agent: {(nint)agent:X}", agent == null)) {
             _tree.LeafNode($"Delay show: {agent->DelayShow}");
-            _tree.LeafNode($"OpHandler: {(nint)agent->OpHandler:X}, vtable=+{(nint)agent->OpHandler->VirtualTable - Service.SigScanner.Module.BaseAddress:X}");
+            if (agent->OpHandler != null)
+                _tree.LeafNode($"OpHandler: {(nint)agent->OpHandler:X}, vtable=+{(nint)agent->OpHandler->VirtualTable - Service.SigScanner.Module.BaseAddress:X}");
+            else
+                _tree.LeafNode("OpHandler: ?");
             _tree.LeafNode($"Cur ctx menu: row={agent->CurContextMenuRow}, op={agent->CurContextOpType}");
             _tree.LeafNode($"Total yield: avail={agent->TotalAvailableYield}, expected={agent->ExpectedTotalAvailableYield}");
             foreach (var n2 in _tree.Node($"Slots: {agent->NumSlots}", agent->NumSlots == 0)) {
