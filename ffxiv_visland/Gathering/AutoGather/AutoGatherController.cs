@@ -29,12 +29,17 @@ public sealed class AutoGatherController : IDisposable {
         switch (args.AddonName) {
             case "Gathering":
                 exec.GatheringAM = new GatheringAddon.Gathering();
-                if (exec.CurrentRoute != null) {
-                    Service.TaskManager.Enqueue(() => exec.GatheringAM.Items.Any(x => x.ItemID != 0));
-                    Service.TaskManager.Enqueue(() => {
-                        exec.GatheredItem = exec.GatheringAM!.Items.FirstOrDefault(x => x.ItemID != 0 && x.ItemID == (uint)exec.CurrentRoute!.TargetGatherItem);
-                        return exec.GatheredItem != null;
-                    });
+                // 只替自動採集準備；視窗先關掉或路線先停了（PreFinalize／Finish 會清掉）就直接收工，不留 NRE 或 20 秒逾時。
+                if (exec.CurrentRoute != null && exec.RouteDB.AutoGather) {
+                    Service.TaskManager.Enqueue(() => exec.GatheringAM is not { } am || exec.CurrentRoute == null || am.Items.Any(x => x.ItemID != 0));
+                    if (exec.CurrentRoute.TargetGatherItem != 0) {
+                        Service.TaskManager.Enqueue(() => {
+                            if (exec.GatheringAM is not { } am || exec.CurrentRoute is not { } route)
+                                return true;
+                            exec.GatheredItem = am.Items.FirstOrDefault(x => x.ItemID != 0 && x.ItemID == (uint)route.TargetGatherItem);
+                            return exec.GatheredItem != null;
+                        });
+                    }
                 }
                 break;
             case "GatheringMasterpiece":
