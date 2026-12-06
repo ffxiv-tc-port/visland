@@ -152,6 +152,11 @@ public class GatherRouteExec : IDisposable {
             return;
         }
         CancelDutyResume("改跑別的路線");
+        // 跑著時再開始＝先完整收掉上一條（自己的 vnavmesh 路徑、已排入的傳送／換職業）；暫停與等待不沿用到新路線。
+        if (CurrentRoute != null)
+            Finish();
+        Paused = false;
+        Waiting = false;
         _overridesSuspended = false;
         CurrentState = State.None;
         CurrentRoute = route;
@@ -205,7 +210,7 @@ public class GatherRouteExec : IDisposable {
         // 其餘情況維持「目標＝自己現在的位置」＝原地不動。
         var mountWhileMoving = CurrentRoute != null && CurrentWaypoint < CurrentRoute.Waypoints.Count ? CurrentRoute.Waypoints[CurrentWaypoint] : null;
         // 尋路段不推：vnavmesh 的路徑自己會走，visland 再寫一份前進會被它當成玩家輸入而取消路徑。
-        var walkToWaypoint = CurrentState == State.Mounting && mountWhileMoving?.Movement == GatherRouteDB.Movement.MountNoFly && RouteLegPlan.InjectMountWalk(_leg.LastMode);
+        var walkToWaypoint = !Paused && CurrentState == State.Mounting && mountWhileMoving?.Movement == GatherRouteDB.Movement.MountNoFly && RouteLegPlan.InjectMountWalk(_leg.LastMode);
         _movement.DesiredPosition = walkToWaypoint ? mountWhileMoving!.Position : Player.Object?.Position ?? new();
 
         ObserveDuty();
