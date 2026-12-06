@@ -100,6 +100,17 @@ public static unsafe class Player {
         return false;
     }
 
+    /// <summary>true／false＝有沒有這個職業的套裝；null＝裝備組模組還沒就緒（不知道）。</summary>
+    public static bool? HasGearsetFor(uint classJobId) {
+        var gearsets = RaptureGearsetModule.Instance();
+        if (gearsets == null)
+            return null;
+        foreach (ref var gs in gearsets->Entries)
+            if (gearsets->IsValidGearset(gs.Id) && gs.ClassJob == classJobId)
+                return true;
+        return false;
+    }
+
     public static int JobLevel(uint classJobId) => PlayerState.Instance()->GetClassJobLevel(classJobId, true);
 
     public static bool HasFood(uint foodId)

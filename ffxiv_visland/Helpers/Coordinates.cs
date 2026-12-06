@@ -1,5 +1,6 @@
 using Lumina.Excel.Sheets;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
@@ -15,11 +16,12 @@ internal class Coordinates {
         return (pixel - 1024f) / scale - offset;
     }
 
-    public static uint GetNearestAetheryte(uint zoneID, Vector3 pos) {
+    public static uint GetNearestAetheryte(uint zoneID, Vector3 pos, ISet<uint>? allowed = null) {
         var aetheryte = 0u;
         double distance = 0;
         foreach (var data in Aetheryte.Get()) {
             if (!data.IsAetheryte) continue;
+            if (allowed != null && !allowed.Contains(data.RowId)) continue;
             if (data.Territory.Value.RowId == zoneID) {
                 var map = data.Territory.Value.Map.Value;
                 var mapMarker = MapMarker.FirstOrNull(m => m.RowId == map.MapMarkerRange && m.DataType == 3 && m.DataKey.RowId == data.RowId);
@@ -41,6 +43,12 @@ internal class Coordinates {
         }
 
         return aetheryte;
+    }
+
+    /// <summary>同 <see cref="GetNearestAetheryte"/>，但只從已開通的乙太之光挑；沒有回 0。</summary>
+    public static uint GetNearestUnlockedAetheryte(uint zoneID, Vector3 pos) {
+        var unlocked = Service.AetheryteList.Where(a => a.TerritoryId == zoneID).Select(a => a.AetheryteId).ToHashSet();
+        return unlocked.Count == 0 ? 0 : GetNearestAetheryte(zoneID, pos, unlocked);
     }
 
     public static bool HasAetheryteInZone(uint TerritoryType) => Service.AetheryteList.Any(a => a.TerritoryId == TerritoryType);

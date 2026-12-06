@@ -71,7 +71,8 @@ internal class PurificationManager {
         AtkCallback.Fire(args.AddonName, false, "CloseResult", 0);
     }
 
-    public static bool CanPurifyAny() => GetPurifyableItems().Count > 0;
+    // 精選任務沒解：PurifyAllTask 一進去就回「完成」，路線下一幀又排一次＝永遠走不到下一步，所以視同沒東西可精選。
+    public static bool CanPurifyAny() => QuestManager.IsQuestComplete(67633) && GetPurifyableItems().Count > 0;
 
     public static unsafe List<Pointer<InventoryItem>> GetPurifyableItems() {
         List<Pointer<InventoryItem>> items = [];

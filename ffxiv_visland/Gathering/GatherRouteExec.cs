@@ -59,6 +59,7 @@ public class GatherRouteExec : IDisposable {
         AdjustingPosition,
         YieldingToManualMove,
         PausedForDuty,
+        WaitingForGp,
     }
 
     private readonly OverrideCamera _camera = new();
@@ -74,6 +75,16 @@ public class GatherRouteExec : IDisposable {
     // therefore be re-queued every 20s forever and the route would silently stall in place.
     private int _repairAttempts;
     private const int MaxRepairAttempts = 3;
+
+    // 精製、精選、傳送比照修理：每次排入算一次，條件消失才歸零；精製、精選超過就跳過並提示一次，傳送超過就停路線。
+    private int _materiaAttempts;
+    private int _purifyAttempts;
+    private int _teleportAttempts;
+    private const int MaxTaskAttempts = 3;
+
+    private readonly RouteWaitWatch _mountWatch = new(30_000);
+    private readonly RouteWaitWatch _interactWatch = new(30_000);
+    private readonly RouteWaitWatch _lowMaxGpWatch = new(3_000);
 
     // 尋路模式下使用者手動移動讓 vnavmesh 取消路徑時，不在下一幀就重送（照 BOCCHI 的讓位形狀）。
     private readonly ManualMoveYield _manualMove = new();
@@ -149,7 +160,7 @@ public class GatherRouteExec : IDisposable {
         Loop = loopAtEnd;
         route.Waypoints[waypoint].Pathfind = pathfind;
         Pathfind = pathfind;
-        _repairAttempts = 0;
+        ResetTaskAttempts();
         _interruptLoop.Reset();
         _manualMove.Reset();
         _manualMoveWaypoint = null;
@@ -272,10 +283,23 @@ public class GatherRouteExec : IDisposable {
         }
 
         // 已在目標區要先判：HasAetheryteInZone 每次都列舉整份乙太之光清單並逐筆配置，人在區內時每幀白跑。
-        if (RouteDB.TeleportBetweenZones && wp.ZoneID != default && Player.Territory != wp.ZoneID && Coordinates.HasAetheryteInZone(wp.ZoneID)) {
+        if (wp.ZoneID == default || Player.Territory == wp.ZoneID)
+            _teleportAttempts = 0;
+        else if (RouteDB.TeleportBetweenZones && Coordinates.HasAetheryteInZone(wp.ZoneID)) {
             SetState(State.Teleporting);
-            Service.Log.Information($"Teleporting from [{Player.Territory}] to [{wp.ZoneID}] {Coordinates.GetNearestAetheryte(wp.ZoneID, wp.Position)}");
-            Service.TaskManager.Enqueue(() => Telepo.Instance()->Teleport(Coordinates.GetNearestAetheryte(wp.ZoneID, wp.Position), 0));
+            if (_teleportAttempts >= MaxTaskAttempts) {
+                StopWithNotice("Route stopped: teleporting to the zone of step #?? failed ?? times.".Loc(CurrentWaypoint + 1, MaxTaskAttempts), $"傳送到地圖 {TerritoryLabel(wp.ZoneID)} 失敗 {MaxTaskAttempts} 次");
+                return;
+            }
+            // 目標只在排入時挑一次：重試期間每幀重算整張表，某列缺地圖標記時每幀一行 Error。
+            var aetheryte = Coordinates.GetNearestUnlockedAetheryte(wp.ZoneID, wp.Position);
+            if (aetheryte == 0) {
+                StopWithNotice("Route stopped: no unlocked aetheryte to teleport to for step #??.".Loc(CurrentWaypoint + 1), $"地圖 {TerritoryLabel(wp.ZoneID)} 找不到可傳送的已開通乙太之光");
+                return;
+            }
+            ++_teleportAttempts;
+            Service.Log.Information($"Teleporting from [{Player.Territory}] to [{wp.ZoneID}] {aetheryte} (attempt {_teleportAttempts}/{MaxTaskAttempts})");
+            Service.TaskManager.Enqueue(() => Telepo.Instance()->Teleport(aetheryte, 0));
             Service.TaskManager.Enqueue(() => Player.IsCasting);
             Service.TaskManager.Enqueue(() => Player.Territory == wp.ZoneID);
             return;
@@ -284,6 +308,10 @@ public class GatherRouteExec : IDisposable {
         if (wp.InteractWithOID != default && !Player.IsOnIsland && wp.IsNode && Player.Job != wp.NodeJob) {
             // must be done before movement or nodes will be skipped
             SetState(State.JobSwapping);
+            if (Player.HasGearsetFor(wp.NodeJob) == false) {
+                StopWithNotice("Route stopped: step #?? needs job ?? but no gear set for it was found.".Loc(CurrentWaypoint + 1, ClassJobLabel(wp.NodeJob)), $"找不到職業 {wp.NodeJob} 的套裝");
+                return;
+            }
             Service.Log.Debug($"Changing job to {wp.NodeJob}");
             Service.TaskManager.Enqueue(() => Player.SwitchJob(wp.NodeJob));
             return;
@@ -350,7 +378,19 @@ public class GatherRouteExec : IDisposable {
             case GatherRouteDB.InteractionType.Standard:
                 var interactObj = !AddonUtils.IsOccupied() ? FindObjectToInteractWith(wp) : null;
                 if (interactObj != null) {
-                    if (!Player.IsOnIsland && RouteDB.AutoGather && Player.Gp < 700) return;
+                    if (!Player.IsOnIsland && RouteDB.AutoGather && Player.Gp < 700) {
+                        SetState(State.WaitingForGp);
+                        // GP 自然回復要等幾分鐘是正常的，不計時；只有上限不到 700 時永遠等不到。
+                        if (Player.MaxGp >= 700)
+                            _lowMaxGpWatch.Reset();
+                        else if (_lowMaxGpWatch.Observe(Environment.TickCount64))
+                            StopWithNotice("Route stopped at step #??: auto-gather waits for 700 GP but your max GP is ??.".Loc(CurrentWaypoint + 1, Player.MaxGp), $"自動採集要等 700 GP，但 GP 上限只有 {Player.MaxGp}");
+                        return;
+                    }
+                    if (_interactWatch.Observe(Environment.TickCount64)) {
+                        StopWithNotice("Route stopped at step #??: interacting with ?? did nothing for ?? seconds.".Loc(CurrentWaypoint + 1, wp.InteractWithName, _interactWatch.LimitMs / 1000), $"互動 {wp.InteractWithName} 連續 {_interactWatch.LimitMs / 1000} 秒沒有反應");
+                        return;
+                    }
                     _interact.Exec(() => {
                         SetState(State.Interacting);
                         Service.Log.Debug("Interacting...");
@@ -387,11 +427,21 @@ public class GatherRouteExec : IDisposable {
 
         if (Service.TaskManager.IsBusy) return; // let interactions play out
 
-        if (RouteDB.ExtractMateria && SpiritbondManager.IsSpiritbondReadyAny() && !AddonUtils.IsOccupied() && !Service.Condition[ConditionFlag.Mounted]) {
-            SetState(State.ExtractingMateria);
-            Service.Log.Debug("Extract materia task queued.");
-            Service.TaskManager.Enqueue(SpiritbondManager.ExtractMateriaTask, "ExtractMateria");
-            return;
+        if (!(RouteDB.ExtractMateria && SpiritbondManager.IsSpiritbondReadyAny())) {
+            _materiaAttempts = 0;
+        }
+        else if (!AddonUtils.IsOccupied() && !Service.Condition[ConditionFlag.Mounted]) {
+            if (_materiaAttempts < MaxTaskAttempts) {
+                ++_materiaAttempts;
+                SetState(State.ExtractingMateria);
+                Service.Log.Debug($"Extract materia task queued (attempt {_materiaAttempts}/{MaxTaskAttempts}).");
+                Service.TaskManager.Enqueue(SpiritbondManager.ExtractMateriaTask, "ExtractMateria");
+                return;
+            }
+            if (_materiaAttempts == MaxTaskAttempts) {
+                ++_materiaAttempts;
+                NotifySkip("Materia extraction still not done after ?? tries (inventory full?); skipping it, the route carries on.".Loc(MaxTaskAttempts), "精製魔晶石");
+            }
         }
 
         var needsRepair = RouteDB.RepairGear && RepairAssistantManager.CanRepairAny(RouteDB.RepairPercent);
@@ -412,11 +462,21 @@ public class GatherRouteExec : IDisposable {
             }
         }
 
-        if (RouteDB.PurifyCollectables && PurificationManager.CanPurifyAny() && !AddonUtils.IsOccupied() && !Service.Condition[ConditionFlag.Mounted]) {
-            SetState(State.PurifyingCollectables);
-            Service.Log.Debug("Purify collectables task queued.");
-            Service.TaskManager.Enqueue(PurificationManager.PurifyAllTask, "PurifyCollectables");
-            return;
+        if (!(RouteDB.PurifyCollectables && PurificationManager.CanPurifyAny())) {
+            _purifyAttempts = 0;
+        }
+        else if (!AddonUtils.IsOccupied() && !Service.Condition[ConditionFlag.Mounted]) {
+            if (_purifyAttempts < MaxTaskAttempts) {
+                ++_purifyAttempts;
+                SetState(State.PurifyingCollectables);
+                Service.Log.Debug($"Purify collectables task queued (attempt {_purifyAttempts}/{MaxTaskAttempts}).");
+                Service.TaskManager.Enqueue(PurificationManager.PurifyAllTask, "PurifyCollectables");
+                return;
+            }
+            if (_purifyAttempts == MaxTaskAttempts) {
+                ++_purifyAttempts;
+                NotifySkip("Aetherial reduction still not done after ?? tries (inventory full?); skipping it, the route carries on.".Loc(MaxTaskAttempts), "精選");
+            }
         }
 
     next:
@@ -526,7 +586,7 @@ public class GatherRouteExec : IDisposable {
             Service.Log.Information($"[副本暫停] 不接續：路線已不在（航點 #{CurrentWaypoint}）");
             return;
         }
-        _repairAttempts = 0;
+        ResetTaskAttempts();
         _interruptLoop.Reset();
         _manualMove.Reset();
         _manualMoveWaypoint = null;
@@ -546,9 +606,46 @@ public class GatherRouteExec : IDisposable {
     private static string TerritoryLabel(uint id)
         => $"{id}（{TerritoryType.GetRow(id)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "?"}）";
 
+    private static string ClassJobLabel(uint id)
+        => ClassJob.GetRow(id)?.Name.ExtractText() is { Length: > 0 } name ? name : id.ToString();
+
+    private void ResetTaskAttempts() {
+        _repairAttempts = 0;
+        _materiaAttempts = 0;
+        _purifyAttempts = 0;
+        _teleportAttempts = 0;
+    }
+
+    /// <summary>停路線並在聊天欄提示一次；<paramref name="chat"/> 已在地化，<paramref name="reason"/> 寫進 log。</summary>
+    private void StopWithNotice(string chat, string reason) {
+        Service.Log.Information($"[路線停止] 路線「{CurrentRoute?.Name}」第 {CurrentWaypoint + 1} 步（航點 #{CurrentWaypoint}）：{reason}");
+        Service.ChatGui.PrintError($"[{Service.Interface.InternalName}] {chat}");
+        StopOnErrors(reason);
+    }
+
+    private void NotifySkip(string chat, string what) {
+        Service.Log.Information($"[路線] {what}重試 {MaxTaskAttempts} 次仍未完成，這條路線先跳過（條件消失或重新開始路線後才會再試）；第 {CurrentWaypoint + 1} 步（航點 #{CurrentWaypoint}）");
+        Service.ChatGui.Print($"[{Service.Interface.InternalName}] {chat}");
+    }
+
     private void ResetLeg(GatherRouteDB.Waypoint? wp) {
         CancelLegQuery();
         _leg = new Leg { Waypoint = wp };
+        _mountWatch.Reset();
+        _interactWatch.Reset();
+        _lowMaxGpWatch.Reset();
+    }
+
+    /// <summary>回 true＝上坐騎原地重試太久，已停下路線。戰鬥中不計時（打完自然上得去）；只在「要先上坐騎才能走」的分支呼叫。</summary>
+    private bool MountStalled() {
+        if (Service.Condition[ConditionFlag.InCombat]) {
+            _mountWatch.Reset();
+            return false;
+        }
+        if (!_mountWatch.Observe(Environment.TickCount64))
+            return false;
+        StopWithNotice("Route stopped at step #??: could not mount for ?? seconds (mounts not allowed here?).".Loc(CurrentWaypoint + 1, _mountWatch.LimitMs / 1000), $"連續 {_mountWatch.LimitMs / 1000} 秒上不了坐騎");
+        return true;
     }
 
     // 只停自己交給 vnavmesh 的路徑：Path.Stop 會停掉任何人送的路徑，不是自己的就不碰。
@@ -618,7 +715,8 @@ public class GatherRouteExec : IDisposable {
 
         if (wp.Movement == GatherRouteDB.Movement.MountFly && !Player.Mounted && _leg.Walk != true) {
             SetState(State.Mounting);
-            Player.Mount();
+            if (!MountStalled())
+                Player.Mount();
             return;
         }
 
@@ -673,7 +771,8 @@ public class GatherRouteExec : IDisposable {
                 return;
             }
             SetState(State.Mounting);
-            Player.Mount();
+            if (!MountStalled())
+                Player.Mount();
             return;
         }
 
