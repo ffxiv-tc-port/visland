@@ -7,6 +7,7 @@ using visland.Farm;
 using visland.Granary;
 using visland.Helpers;
 using visland.Pasture;
+using TcUiKit;
 
 namespace visland.Island;
 
@@ -76,8 +77,6 @@ public sealed class AutomationTab {
     private void DrawTour() {
         var tour = Service.IslandTour;
         Utils.DrawSection("Island tour".Loc(), ImGuiColors.ParsedGold, false);
-        using (ImRaii.PushColor(ImGuiCol.Text, 0xff909090u))
-            ImGui.TextWrapped("Walks to each ticked mammet, talks to them and opens their window; the automation settings below do the rest. A window it cannot finish (the workshop agenda, or anything still uncollected) is left open for you, and the tour carries on once you close it. YesAlready and TextAdvance are paused while it runs. Get onto your island yourself first.".Loc());
 
         using (ImRaii.Disabled(tour.Running)) {
             var changed = ImGui.Checkbox("Workshop agenda".Loc(), ref _tour.VisitWorkshop);
@@ -104,6 +103,12 @@ public sealed class AutomationTab {
         using (ImRaii.Disabled(!tour.Running)) {
             if (ImGui.Button("Stop island tour".Loc()))
                 tour.RequestStop();
+        }
+        TcUi.InfoMarker("Walks to each ticked mammet, talks to them and opens their window; the automation settings below do the rest. A window it cannot finish (the workshop agenda, or anything still uncollected) is left open for you, and the tour carries on once you close it. YesAlready and TextAdvance are paused while it runs. Get onto your island yourself first.".Loc());
+        // 說明收起後，「為什麼不能開始」（例如還沒上島）仍要在列上看得見，不能只藏在停用按鈕的 tooltip。
+        if (!canStart && !tour.Running) {
+            ImGui.SameLine();
+            ImGui.TextDisabled(why);
         }
 
         var line = tour.Running ? tour.Status : tour.LastResult;

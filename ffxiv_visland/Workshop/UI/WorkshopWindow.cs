@@ -4,6 +4,7 @@ using Dalamud.Interface.Utility.Raii;
 using visland.Helpers;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using TcUiKit;
 
 namespace visland.Workshop;
 
@@ -92,7 +93,7 @@ unsafe class WorkshopWindow : UIAttachedWindow {
         ImGui.TextUnformatted("Empty cycles".Loc());
         if (ImGui.Checkbox("Fill the cycles the archive leaves empty".Loc(), ref _config.FillEmptyDays))
             _config.NotifyModified();
-        ImGui.TextWrapped("The Overseas Casuals archive only covers 5 production days per season. The game itself allows crafting on all 7 (rest days are a rule of the native UI, not of the game). When enabled, the remaining cycles are solved locally from the game's own popularity and supply data, counting what the archive days already produce so the same items are not picked twice.".Loc());
+        TcUi.InfoMarker("The Overseas Casuals archive only covers 5 production days per season. The game itself allows crafting on all 7 (rest days are a rule of the native UI, not of the game). When enabled, the remaining cycles are solved locally from the game's own popularity and supply data, counting what the archive days already produce so the same items are not picked twice.".Loc());
 
         using (ImRaii.Disabled(!_config.FillEmptyDays)) {
             var surplus = _config.SurplusPreferencePercent;
@@ -102,14 +103,18 @@ unsafe class WorkshopWindow : UIAttachedWindow {
                 _config.NotifyModified();
             }
         }
-        ImGui.TextWrapped("Biases the local solve towards products whose materials you already have spare - spare meaning pouch stock above what the workshop agenda needs over the next two weeks, the same measure the granary reassignment and the material ledger use. 0% ignores materials entirely, which is the previous behaviour. Higher values trade expected cowries for using up what is piling up; the report on the Schedule tab shows what the filled cycles are worth either way, so you can see the cost. What the archive days already consume is subtracted first, and each workshop sees what the previous one used up. If pouch counts or the agenda cannot be read the preference is skipped and the cycles are solved on value alone.".Loc());
+        TcUi.InfoMarker("Biases the local solve towards products whose materials you already have spare - spare meaning pouch stock above what the workshop agenda needs over the next two weeks, the same measure the granary reassignment and the material ledger use. 0% ignores materials entirely, which is the previous behaviour. Higher values trade expected cowries for using up what is piling up; the report on the Schedule tab shows what the filled cycles are worth either way, so you can see the cost. What the archive days already consume is subtracted first, and each workshop sees what the previous one used up. If pouch counts or the agenda cannot be read the preference is skipped and the cycles are solved on value alone.".Loc());
 
         using (ImRaii.Disabled(!_config.FillEmptyDays || _config.FavourMode == FavourMode.None)) {
             if (ImGui.Checkbox("Put requests on the earliest cycles".Loc(), ref _config.FavoursEarliestCycles))
                 _config.NotifyModified();
         }
-        ImGui.TextWrapped("Requests are placed from cycle 1 onwards instead of only on the cycles the archive covers. Needs \"Fill the cycles the archive leaves empty\" and a favour mode other than None - the archive starts at cycle 2, so without the filled cycles there is no earlier day to use. In the min-max modes this replaces the value-based day ordering with plain earliest-first.".Loc());
-        ImGui.TextWrapped("The game gives you the whole week to fill a request, so this does not earn more; it buys margin and shows the cost on the Schedule tab.".Loc());
+        if (TcUi.InfoMarker()) {
+            using var tip = TcUi.BeginTooltip();
+            ImGui.TextUnformatted("Requests are placed from cycle 1 onwards instead of only on the cycles the archive covers. Needs \"Fill the cycles the archive leaves empty\" and a favour mode other than None - the archive starts at cycle 2, so without the filled cycles there is no earlier day to use. In the min-max modes this replaces the value-based day ordering with plain earliest-first.".Loc());
+            ImGui.Spacing();
+            ImGui.TextUnformatted("The game gives you the whole week to fill a request, so this does not earn more; it buys margin and shows the cost on the Schedule tab.".Loc());
+        }
 
         ImGui.Separator();
         ImGui.TextUnformatted("Season alignment".Loc());
@@ -119,11 +124,11 @@ unsafe class WorkshopWindow : UIAttachedWindow {
             _config.SeasonOffset = offset;
             _config.NotifyModified();
         }
-        ImGui.TextWrapped("Shifts which archive season is loaded, in whole weeks. Leave at 0 unless the Schedule tab's alignment readout shows the computed season is out of phase with the game.".Loc());
+        TcUi.InfoMarker("Shifts which archive season is loaded, in whole weeks. Leave at 0 unless the Schedule tab's alignment readout shows the computed season is out of phase with the game.".Loc());
 
         ImGui.Separator();
         if (ImGui.Checkbox("Show advanced favour override controls".Loc(), ref _config.UseFavourSolver))
             _config.NotifyModified();
-        ImGui.TextWrapped("Shows manual favour-solver / clipboard override buttons on the Schedule tab.".Loc());
+        TcUi.InfoMarker("Shows manual favour-solver / clipboard override buttons on the Schedule tab.".Loc());
     }
 }

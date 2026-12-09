@@ -5,6 +5,7 @@ using Lumina.Excel.Sheets;
 using System;
 using System.Numerics;
 using visland.Helpers;
+using TcUiKit;
 
 namespace visland.Workshop;
 
@@ -47,11 +48,9 @@ public class WorkshopRest {
         var cycleInProgress = data->CycleInProgress;
         var totalRest = BitOperations.PopCount(rest);
 
-        ImGui.TextWrapped("Freely toggle workshop rest days below. The game UI forces exactly two rest days per week; here 0-4 total rest days are allowed. Days already finished or in progress cannot be changed.".Loc());
-        ImGui.Spacing();
-
         var sheet = Service.DataManager.GetExcelSheet<Addon>();
-        DrawWeek(sheet.GetRow(15107).Text.ExtractText(), 0, rest, cycleInProgress, totalRest);
+        DrawWeek(sheet.GetRow(15107).Text.ExtractText(), 0, rest, cycleInProgress, totalRest,
+            "Freely toggle workshop rest days below. The game UI forces exactly two rest days per week; here 0-4 total rest days are allowed. Days already finished or in progress cannot be changed.".Loc());
         ImGui.Spacing();
         DrawWeek(sheet.GetRow(15108).Text.ExtractText(), 7, rest, cycleInProgress, totalRest);
 
@@ -65,8 +64,10 @@ public class WorkshopRest {
             ImGui.TextColored(new Vector4(1f, 0.7f, 0.2f, 1f), "Note: currently no rest days are set for either week.".Loc());
     }
 
-    private unsafe void DrawWeek(string label, int bitOffset, uint rest, int cycleInProgress, int totalRest) {
+    private unsafe void DrawWeek(string label, int bitOffset, uint rest, int cycleInProgress, int totalRest, string? help = null) {
         ImGui.TextUnformatted(label);
+        if (help != null)
+            TcUi.InfoMarker(help);
         for (var day = 0; day < 7; ++day) {
             var bit = bitOffset + day;
             var isRest = (rest & 1u << bit) != 0;
