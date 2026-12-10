@@ -109,12 +109,11 @@ public class GatherWindow : Window, IDisposable {
             using (var tab = ImRaii.TabItem("Automation".Loc()))
                 if (tab)
                     _automation.Draw();
-            using (var tab = ImRaii.TabItem("Log".Loc()))
-                if (tab)
-                    ImGui.TextUnformatted("Plugin log is available via /xllog or Dalamud log window.".Loc());
             using (var tab = ImRaii.TabItem("Debug".Loc()))
-                if (tab)
+                if (tab) {
+                    ImGui.TextDisabled("Plugin log is available via /xllog or Dalamud log window.".Loc());
                     _debug.Draw();
+                }
         }
     }
 
@@ -404,21 +403,37 @@ public class GatherWindow : Window, IDisposable {
                 RouteDB.NotifyModified();
             ImGuiComponents.HelpMarker("When a leg that would mount is shorter than this, walk it instead. Uses the length of the vnavmesh path, or the straight-line distance when moving straight (flying legs only skip the mount when a walkable path reaches the waypoint). Never dismounts you if you're already mounted. 0 turns this off.".Loc());
 
-            if (ImGui.Checkbox("Have Tataru speak when a route finishes".Loc(), ref RouteDB.TataruPraiseOnRouteDone))
-                RouteDB.NotifyModified();
-            ImGuiComponents.HelpMarker("Requires the TataruPraise plugin. Only fires when the route reaches its last waypoint without looping; stopping it yourself stays silent.".Loc());
+            var tataruOpen = ImGui.TreeNodeEx("Tataru notifications###VislandRouteTataru".Loc());
+            if (tataruOpen) {
+                try {
+                    if (ImGui.Checkbox("Have Tataru speak when a route finishes".Loc(), ref RouteDB.TataruPraiseOnRouteDone))
+                        RouteDB.NotifyModified();
+                    ImGuiComponents.HelpMarker("Requires the TataruPraise plugin. Only fires when the route reaches its last waypoint without looping; stopping it yourself stays silent.".Loc());
 
-            if (ImGui.Checkbox("Have Tataru speak when a route is stopped by errors".Loc(), ref RouteDB.TataruPraiseOnErrorStop))
-                RouteDB.NotifyModified();
-            ImGuiComponents.HelpMarker("Requires the TataruPraise plugin, and only happens while \"Stop Route on Error\" is on. Uses its \"need help\" line rather than the \"route finished\" one.".Loc());
+                    if (ImGui.Checkbox("Have Tataru speak when a route is stopped by errors".Loc(), ref RouteDB.TataruPraiseOnErrorStop))
+                        RouteDB.NotifyModified();
+                    ImGuiComponents.HelpMarker("Requires the TataruPraise plugin, and only happens while \"Stop Route on Error\" is on. Uses its \"need help\" line rather than the \"route finished\" one.".Loc());
+                }
+                finally {
+                    ImGui.TreePop();
+                }
+            }
 
-            if (ImGui.Checkbox("Pause route when a duty pops".Loc(), ref RouteDB.PauseRouteForDuty))
-                RouteDB.NotifyModified();
-            ImGuiComponents.HelpMarker("Pauses a running gathering route when the duty ready window appears or you enter a duty, and remembers the step. The duty ready window is never clicked. Routes started inside a duty are not paused. Does not apply to the island tour.".Loc());
+            var dutyPauseOpen = ImGui.TreeNodeEx("Duty Finder pause and resume###VislandRouteDutyPause".Loc());
+            if (dutyPauseOpen) {
+                try {
+                    if (ImGui.Checkbox("Pause route when a duty pops".Loc(), ref RouteDB.PauseRouteForDuty))
+                        RouteDB.NotifyModified();
+                    ImGuiComponents.HelpMarker("Pauses a running gathering route when the duty ready window appears or you enter a duty, and remembers the step. The duty ready window is never clicked. Routes started inside a duty are not paused. Does not apply to the island tour.".Loc());
 
-            if (ImGui.Checkbox("Resume route after returning from the duty".Loc(), ref RouteDB.ResumeRouteAfterDuty))
-                RouteDB.NotifyModified();
-            ImGuiComponents.HelpMarker("Resumes a route paused for a duty from the step it stopped at, once you are back on the same map, out of the duty, done loading and free to act for ??s. Also resumes if the duty ready window is cancelled. Does not resume if you stop the route, start another route or unpause it yourself, if you stay on a different map for ??s, or after ?? minutes.".Loc(Helpers.RouteDutyPause.ResumeSettleMs / 1000, Helpers.RouteDutyPause.OtherMapGraceMs / 1000, Helpers.RouteDutyPause.MaxPauseMs / 60_000));
+                    if (ImGui.Checkbox("Resume route after returning from the duty".Loc(), ref RouteDB.ResumeRouteAfterDuty))
+                        RouteDB.NotifyModified();
+                    ImGuiComponents.HelpMarker("Resumes a route paused for a duty from the step it stopped at, once you are back on the same map, out of the duty, done loading and free to act for ??s. Also resumes if the duty ready window is cancelled. Does not resume if you stop the route, start another route or unpause it yourself, if you stay on a different map for ??s, or after ?? minutes.".Loc(Helpers.RouteDutyPause.ResumeSettleMs / 1000, Helpers.RouteDutyPause.OtherMapGraceMs / 1000, Helpers.RouteDutyPause.MaxPauseMs / 60_000));
+                }
+                finally {
+                    ImGui.TreePop();
+                }
+            }
 
             Utils.WorkInProgressIcon();
             ImGui.SameLine();
@@ -428,31 +443,39 @@ public class GatherWindow : Window, IDisposable {
 
             Utils.DrawSection("Global Route Extras".Loc(), ImGuiColors.ParsedGold);
 
-            if (ImGui.Checkbox("Extract materia during routes".Loc(), ref RouteDB.ExtractMateria))
-                RouteDB.NotifyModified();
-            if (ImGui.Checkbox("Repair gear during routes".Loc(), ref RouteDB.RepairGear))
-                RouteDB.NotifyModified();
-            ImGui.SliderFloat("Repair percentage threshold".Loc(), ref RouteDB.RepairPercent, 0, 100);
-            if (ImGui.IsItemDeactivatedAfterEdit())
-                RouteDB.NotifyModified();
-            if (ImGui.Checkbox("Purify collectables during routes".Loc(), ref RouteDB.PurifyCollectables))
-                RouteDB.NotifyModified();
-            ImGuiComponents.HelpMarker("Also known as ??".Loc(Addon.GetRow(2160)!.Value.Text));
-            if (ImGui.Checkbox("Check AutoRetainer during routes".Loc(), ref RouteDB.AutoRetainerIntegration))
-                RouteDB.NotifyModified();
-            ImGuiComponents.HelpMarker("Will enable multi mode when you have any retainers or submarines returned across any enabled characters. Requires the current character to be set as the Preferred Character and the Teleport to FC config enabled in AutoRetainer.".Loc());
-            if (UICombo.ExcelSheetCombo("##Foods", out Item i, _ => $"[{RouteDB.GlobalFood}] {Item.GetRow((uint)RouteDB.GlobalFood)?.Name}", x => $"[{x.RowId}] {x.Name}", x => x.ItemUICategory.RowId == 46)) {
-                RouteDB.GlobalFood = (int)i.RowId;
-                RouteDB.NotifyModified();
-            }
-            if (RouteDB.GlobalFood != 0) {
-                ImGui.SameLine();
-                if (ImGui.IconButton(FontAwesomeIcon.Undo, "ClearGlobalFood")) {
-                    RouteDB.GlobalFood = 0;
-                    RouteDB.NotifyModified();
+            var extrasOpen = ImGui.TreeNodeEx("Materia, repair, purify, AutoRetainer, food###VislandRouteExtras".Loc());
+            if (extrasOpen) {
+                try {
+                    if (ImGui.Checkbox("Extract materia during routes".Loc(), ref RouteDB.ExtractMateria))
+                        RouteDB.NotifyModified();
+                    if (ImGui.Checkbox("Repair gear during routes".Loc(), ref RouteDB.RepairGear))
+                        RouteDB.NotifyModified();
+                    ImGui.SliderFloat("Repair percentage threshold".Loc(), ref RouteDB.RepairPercent, 0, 100);
+                    if (ImGui.IsItemDeactivatedAfterEdit())
+                        RouteDB.NotifyModified();
+                    if (ImGui.Checkbox("Purify collectables during routes".Loc(), ref RouteDB.PurifyCollectables))
+                        RouteDB.NotifyModified();
+                    ImGuiComponents.HelpMarker("Also known as ??".Loc(Addon.GetRow(2160)!.Value.Text));
+                    if (ImGui.Checkbox("Check AutoRetainer during routes".Loc(), ref RouteDB.AutoRetainerIntegration))
+                        RouteDB.NotifyModified();
+                    ImGuiComponents.HelpMarker("Will enable multi mode when you have any retainers or submarines returned across any enabled characters. Requires the current character to be set as the Preferred Character and the Teleport to FC config enabled in AutoRetainer.".Loc());
+                    if (UICombo.ExcelSheetCombo("##Foods", out Item i, _ => $"[{RouteDB.GlobalFood}] {Item.GetRow((uint)RouteDB.GlobalFood)?.Name}", x => $"[{x.RowId}] {x.Name}", x => x.ItemUICategory.RowId == 46)) {
+                        RouteDB.GlobalFood = (int)i.RowId;
+                        RouteDB.NotifyModified();
+                    }
+                    if (RouteDB.GlobalFood != 0) {
+                        ImGui.SameLine();
+                        if (ImGui.IconButton(FontAwesomeIcon.Undo, "ClearGlobalFood")) {
+                            RouteDB.GlobalFood = 0;
+                            RouteDB.NotifyModified();
+                        }
+                    }
+                    ImGuiComponents.HelpMarker("Food set here will apply to all routes unless overwritten in the route itself.".Loc());
+                }
+                finally {
+                    ImGui.TreePop();
                 }
             }
-            ImGuiComponents.HelpMarker("Food set here will apply to all routes unless overwritten in the route itself.".Loc());
         }
     }
 
