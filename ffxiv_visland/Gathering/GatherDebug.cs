@@ -1,4 +1,4 @@
-using Dalamud.Game.Text;
+﻿using Dalamud.Game.Text;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Bindings.ImGui;
@@ -11,9 +11,33 @@ namespace visland.Gathering;
 public unsafe class GatherDebug(GatherRouteExec exec) {
     private readonly GatherRouteExec exec = exec;
 
+    // 放在 Player.Available 閘門之前：掃描開著時，停止鈕任何時候都要按得到。
+    private static void DrawIslandScan() {
+        var scan = Service.IslandScan;
+        Utils.DrawSection("Island Gathering Point Scan".Loc(), ImGuiColors.ParsedGold);
+        ImGui.TextWrapped("Once per second, records every island gathering point in range (name, position, whether it can be gathered) and which materials each gather added to your pouch. Read-only; it never moves or gathers for you. Walk or run your routes around the island while it is on, then stop it. The result is saved as a separate file in the plugin config folder; your routes and settings are not touched.".Loc());
+        if (ImGui.Button(scan.Running ? "Stop Scan".Loc() : "Start Scan".Loc())) {
+            if (scan.Running)
+                scan.Stop();
+            else
+                scan.Start();
+        }
+        ImGui.SameLine();
+        ImGui.TextUnformatted(scan.Running ? "Scanning".Loc() : "Off".Loc());
+        if (scan.Running && Player.Territory != 1055)
+            ImGui.TextDisabled("Not on your island - the scan waits until you are.".Loc());
+        if (scan.FileName != null) {
+            ImGui.TextUnformatted("Points seen: ??, gathers recorded: ??, pouch gains with no point nearby: ??".Loc(scan.NodeCount, scan.YieldCount, scan.Unattributed));
+            ImGui.TextUnformatted("File: ??".Loc(scan.FileName));
+        }
+        if (scan.LastSaveError != null)
+            ImGui.TextColored(ImGuiColors.DalamudRed, "Save failed: ??".Loc(scan.LastSaveError));
+    }
+
     public void Draw() {
         using var child = ImRaii.Child("child");
         if (!child) return;
+        DrawIslandScan();
         if (!Player.Available) return;
 
         if (exec.RouteDB.AutoRetainerIntegration) {
@@ -68,7 +92,8 @@ public unsafe class GatherDebug(GatherRouteExec exec) {
         }
         if (exec.GatheringAM != null) {
             Utils.DrawSection("Gathering Addon", ImGuiColors.ParsedGold);
-            ImGui.Text($"Integrity: {exec.GatheringAM.CurrentIntegrity}/{exec.GatheringAM.TotalIntegrity}");
+            // 讀不到就畫 "?"：把「不知道」畫成 0 會讓人以為完整度真的是 0。
+            ImGui.Text($"Integrity: {exec.GatheringAM.CurrentIntegrityOrUnknown?.ToString() ?? "?"}/{exec.GatheringAM.TotalIntegrityOrUnknown?.ToString() ?? "?"}");
             foreach (var gatherable in exec.GatheringAM.Items.Where(x => x.IsEnabled)) {
                 ImGui.TextV($@"[{gatherable.ItemID}] Lv{gatherable.ItemLevel} {gatherable.GatherChance}% {gatherable.ItemName} {(gatherable.IsCollectable ? SeIconChar.Collectible : string.Empty)}");
                 ImGui.SameLine();
@@ -83,8 +108,9 @@ public unsafe class GatherDebug(GatherRouteExec exec) {
         if (exec.GatheringCollectableAM != null) {
             Utils.DrawSection("Gathering Collectable Addon", ImGuiColors.ParsedGold);
             ImGui.Text($"Item: [{exec.GatheringCollectableAM.ItemID}] {exec.GatheringCollectableAM.ItemName}");
-            ImGui.Text($"Integrity: {exec.GatheringCollectableAM.CurrentIntegrity}/{exec.GatheringCollectableAM.TotalIntegrity}");
-            ImGui.Text($"Collectability: {exec.GatheringCollectableAM.CurrentCollectability}/{exec.GatheringCollectableAM.MaxCollectability}");
+            // 同上：AtkValues 讀不到時畫 "?"，不要畫成 0。
+            ImGui.Text($"Integrity: {exec.GatheringCollectableAM.CurrentIntegrityOrUnknown?.ToString() ?? "?"}/{exec.GatheringCollectableAM.TotalIntegrityOrUnknown?.ToString() ?? "?"}");
+            ImGui.Text($"Collectability: {exec.GatheringCollectableAM.CurrentCollectabilityOrUnknown?.ToString() ?? "?"}/{exec.GatheringCollectableAM.MaxCollectabilityOrUnknown?.ToString() ?? "?"}");
             ImGui.Text($"Scour: {exec.GatheringCollectableAM.ScourPower} Brazen: {exec.GatheringCollectableAM.BrazenPowerMin}/{exec.GatheringCollectableAM.BrazenPowerMax} Meticulous: {exec.GatheringCollectableAM.MeticulousPower}");
         }
     }

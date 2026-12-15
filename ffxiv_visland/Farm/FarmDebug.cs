@@ -1,6 +1,7 @@
 ﻿using FFXIVClientStructs.FFXIV.Client.Game.MJI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel.Sheets;
+using System;
 using visland.Helpers;
 
 namespace visland.Farm;
@@ -10,14 +11,18 @@ public unsafe class FarmDebug {
 
     public void Draw() {
         var mgr = MJIManager.Instance();
-        foreach (var n1 in _tree.Node($"State: level={mgr->IslandState.Farm.Level}, htc={mgr->IslandState.Farm.HoursToCompletion}, uc={mgr->IslandState.Farm.UnderConstruction}, efc={mgr->IslandState.Farm.EligibleForCare}", mgr->FarmState == null)) {
+        // MJIManager 是 isPointer 的靜態位址,登入前/不在無人島時是 null —— 標題字串本身就會解參考,所以判空要在組字串之前。
+        var mgrLabel = mgr == null
+            ? "State: MJIManager unavailable"
+            : $"State: level={mgr->IslandState.Farm.Level}, htc={mgr->IslandState.Farm.HoursToCompletion}, uc={mgr->IslandState.Farm.UnderConstruction}, efc={mgr->IslandState.Farm.EligibleForCare}";
+        foreach (var n1 in _tree.Node(mgrLabel, mgr == null || mgr->FarmState == null)) {
             _tree.LeafNode($"Expected total yield: {mgr->FarmState->ExpectedTotalYield}");
             _tree.LeafNode($"Layout state: {mgr->FarmState->LayoutInitialized} {mgr->FarmState->ReactionEventObjectRowId}");
             _tree.LeafNode($"Slot update: {mgr->FarmState->SlotUpdatePending} {mgr->FarmState->SlotUpdateIndex}");
 
             foreach (var n2 in _tree.Node("Slots")) {
                 for (var i = 0; i < 20; ++i) {
-                    var name = MJICropSeed.GetRow(mgr->FarmState->SeedType[i]) is { } crop ? crop.Name.Value.Singular : $"Unknown#{mgr->FarmState->SeedType[i]}";
+                    var name = MJICropSeed.GetRow(mgr->FarmState->SeedType[i])?.Name.ValueNullable?.Singular.ToString() ?? $"Unknown#{mgr->FarmState->SeedType[i]}";
                     _tree.LeafNode($"{i}: seed={mgr->FarmState->SeedType[i]} '{name}', growth={mgr->FarmState->GrowthLevel[i]}, water={mgr->FarmState->WaterLevel[i]}, yield={mgr->FarmState->GardenerYield[i]}, flags={mgr->FarmState->FarmSlotFlags[i]}, pi={mgr->FarmState->PlotObjectIndex[i]}, lay={mgr->FarmState->LayoutId[i]:X}");
                 }
             }
@@ -32,11 +37,16 @@ public unsafe class FarmDebug {
         var agent = AgentMJIFarmManagement.Instance();
         foreach (var n1 in _tree.Node($"Agent: {(nint)agent:X}", agent == null)) {
             _tree.LeafNode($"Delay show: {agent->DelayShow}");
-            _tree.LeafNode($"OpHandler: {(nint)agent->OpHandler:X}, vtable=+{(nint)agent->OpHandler->VirtualTable - Service.SigScanner.Module.BaseAddress:X}");
+            if (agent->OpHandler != null)
+                _tree.LeafNode($"OpHandler: {(nint)agent->OpHandler:X}, vtable=+{(nint)agent->OpHandler->VirtualTable - Service.SigScanner.Module.BaseAddress:X}");
+            else
+                _tree.LeafNode("OpHandler: ?");
             _tree.LeafNode($"Cur ctx menu: row={agent->CurContextMenuRow}, op={agent->CurContextOpType}");
             _tree.LeafNode($"Total yield: avail={agent->TotalAvailableYield}, expected={agent->ExpectedTotalAvailableYield}");
             foreach (var n2 in _tree.Node($"Slots: {agent->NumSlots}", agent->NumSlots == 0)) {
-                for (var i = 0; i < agent->NumSlots; ++i) {
+                // NumSlots 是遊戲寫入的 int，Slots 是 FixedSizeArray20：夾到容量內。
+                var numSlots = Math.Min(agent->NumSlots, agent->Slots.Length);
+                for (var i = 0; i < numSlots; ++i) {
                     ref var slot = ref agent->Slots[i];
                     foreach (var n3 in _tree.Node($"{i}: {slot.YieldName}")) {
                         _tree.LeafNode($"Seed: {slot.SeedItemId} '{slot.SeedName}' have={slot.SeedInventoryCount}");

@@ -1,4 +1,6 @@
-﻿using FFXIVClientStructs.FFXIV.Client.Game;
+﻿using Dalamud.Game.Addon.Lifecycle;
+using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using System;
 
@@ -47,13 +49,47 @@ public static unsafe class SpiritbondManager {
     }
 
     public static unsafe void CloseMateriaMenu() {
-        if (Service.GameGui.GetAddonByName("Materialize", 1) != IntPtr.Zero)
+        var materialize = Service.GameGui.GetAddonByName("Materialize", 1);
+        if (materialize != IntPtr.Zero) {
+            // 🔴 通用動作 14 是 toggle:窗開著時這一下等於「關窗」。登記成「正在關閉」,
+            //    否則「上一輪把窗關掉、這一輪對淡出中的它送 callback」那條路徑上,
+            //    上一次的按下紀錄早就冷掉、擋不住。
+            AddonPressGuard.MarkClosing("Materialize", materialize.Address);
             UseMateriaExtraction();
+        }
+    }
+
+    public static bool ListenersActive;
+
+    public static void EnableListeners() {
+        if (ListenersActive)
+            return;
+        Service.AddonLifecycle.RegisterListener(AddonEvent.PreSetup, "MaterializeDialog", DialogPreSetup);
+        ListenersActive = true;
+    }
+
+    public static void DisableListeners() {
+        if (!ListenersActive)
+            return;
+        Service.AddonLifecycle.UnregisterListener(DialogPreSetup);
+        ListenersActive = false;
+        _dialogHandsOff = false;
+    }
+
+    // 這一扇確認框 visland 不按（請 YesAlready 讓開失敗）；下一扇的 PreSetup 重新判。
+    private static bool _dialogHandsOff;
+
+    private static void DialogPreSetup(AddonEvent type, AddonArgs args) {
+        // 只在 visland 自己的精製工作進行中才協調；使用者自己開的確認框照舊交給 YesAlready。
+        _dialogHandsOff = Service.TaskManager.CurrentStepName == "ExtractMateria"
+            && YesAlreadyBother.PauseFor(args.AddonName, "MaterializeDialog") == YesAlreadyBother.Outcome.HandsOff;
     }
 
     public static unsafe void ConfirmMateriaDialog() {
+        if (_dialogHandsOff)
+            return;
         try {
-            AtkCallback.Fire("MaterializeDialog", true, 0);
+            AtkCallback.Fire("MaterializeDialog", true, "Confirm", 0);
         }
         catch {
         }
@@ -105,13 +141,19 @@ public static unsafe class SpiritbondManager {
                     if (materalizeWindow == null)
                         return;
 
+                    // 🔴 精製主視窗按一次抽一顆、窗留著(多次互動窗,逃生口 15 幀),但它也可能
+                    //    正在被 CloseMateriaMenu 的 toggle 關掉。守衛擋下就這一輪不動作,
+                    //    外層每 500ms 會再進來一次 —— 控制流與「視窗不在」完全相同。
+                    if (!AddonPressGuard.TryBeginPress("Materialize", (nint)materalizeWindow, "ExtractFirst"))
+                        return;
+
                     var values = stackalloc AtkValue[2];
                     values[0] = new() {
-                        Type = AtkValueType.Int,
+                        Type = FFXIVClientStructs.FFXIV.Component.GUI.ValueType.Int,
                         Int = 2,
                     };
                     values[1] = new() {
-                        Type = AtkValueType.UInt,
+                        Type = FFXIVClientStructs.FFXIV.Component.GUI.ValueType.UInt,
                         UInt = 0,
                     };
 
