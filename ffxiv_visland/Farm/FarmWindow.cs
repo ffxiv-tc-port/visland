@@ -14,11 +14,6 @@ public unsafe class FarmWindow : UIAttachedWindow {
     private readonly FarmConfig _config;
     private readonly FarmDebug _debug = new();
 
-    // 與缺料總表(MaterialLedgerTab)刻意同色 —— 「缺口」與「不知道」在兩個視窗必須長得一樣,
-    // 這裡不引入新的顏色系統。
-    private static readonly uint ColShortage = 0xff4f53d9; // ABGR:紅
-    private static readonly uint ColUnknown = 0xff909090;  // 灰:代表「不知道」,不是 0
-
     public FarmWindow() : base("Farm Automation".Loc(), "MJIFarmManagement", new(400, 600)) {
         _config = Service.Config.Get<FarmConfig>();
     }
@@ -164,8 +159,7 @@ public unsafe class FarmWindow : UIAttachedWindow {
         var ledger = Service.Materials;
         if (ledger.Rows.Length == 0) {
             // 材料表沒建起來(Excel 讀不到)。這不是「不需要」,是「答不出來」。
-            using (ImRaii.PushColor(ImGuiCol.Text, ColUnknown))
-                ImGui.TextUnformatted("?");
+            StatusText.Unknown("?");
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("The island material table could not be built.".Loc());
             return;
@@ -175,16 +169,14 @@ public unsafe class FarmWindow : UIAttachedWindow {
         if (row == null) {
             // 收成物不在 MJIItemPouch 裡 = 工坊配方吃不到它。這是「確定不需要」,不是「不知道」,
             // 所以畫破折號而不是問號。
-            using (ImRaii.PushColor(ImGuiCol.Text, ColUnknown))
-                ImGui.TextUnformatted("-");
+            StatusText.Unknown("-");
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("The workshop agenda never uses this item.".Loc());
             return;
         }
 
         if (!ledger.DemandKnown) {
-            using (ImRaii.PushColor(ImGuiCol.Text, ColUnknown))
-                ImGui.TextUnformatted("?");
+            StatusText.Unknown("?");
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip(HelpText.AgendaNotReadYet.Loc());
             return;
@@ -193,7 +185,7 @@ public unsafe class FarmWindow : UIAttachedWindow {
         // 缺口的定義與缺料總表 / 屯貨倉庫共用同一把尺(需求 - 收納袋 - 在途),
         // 不要在這裡另外算一個 —— 同一個詞在兩個視窗算出不同答案比不顯示更糟。
         var shortage = ledger.GapKnown(row) && ledger.Gap(row, MaterialLedger.HorizonTwoWeeks) > 0;
-        using (ImRaii.PushColor(ImGuiCol.Text, ColShortage, shortage))
+        using (ImRaii.PushColor(ImGuiCol.Text, StatusText.ColShortage, shortage))
             ImGui.TextUnformatted(row.Demand[MaterialLedger.HorizonTwoWeeks].ToString());
         if (ImGui.IsItemHovered())
             DrawDemandTooltip(row);

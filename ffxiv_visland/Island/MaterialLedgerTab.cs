@@ -27,9 +27,6 @@ public sealed class MaterialLedgerTab {
     private long _nextCoverageRefresh;
     private const int CoverageRefreshMs = 2000;
 
-    private static readonly uint ColShortage = 0xff4f53d9; // ABGR:紅
-    private static readonly uint ColUnknown = 0xff909090;  // 灰:代表「不知道」,不是 0
-
     public void Draw() {
         _ledger.Refresh();
         RefreshCoverage();
@@ -49,31 +46,25 @@ public sealed class MaterialLedgerTab {
 
     private void DrawHeader() {
         if (!_ledger.IslandDataAvailable) {
-            using (ImRaii.PushColor(ImGuiCol.Text, ColUnknown))
-                ImGui.TextUnformatted("Island data is not loaded - visit your Island Sanctuary once.".Loc());
+            StatusText.Unknown("Island data is not loaded - visit your Island Sanctuary once.".Loc());
             return;
         }
         if (!_ledger.DemandKnown) {
-            using (ImRaii.PushColor(ImGuiCol.Text, ColUnknown))
-                ImGui.TextUnformatted(HelpText.AgendaNotReadYet.Loc());
+            StatusText.Unknown(HelpText.AgendaNotReadYet.Loc());
         }
         else if (_ledger.DemandFrozen) {
             // 快照仍然是「知道」,所以列上照常給數字;這一行只是交代它有多舊。
-            using (ImRaii.PushColor(ImGuiCol.Text, ColUnknown))
-                ImGui.TextUnformatted("Workshop demand is a snapshot from ?? - reopen the Craftworks agenda to refresh.".Loc(
+            StatusText.Unknown("Workshop demand is a snapshot from ?? - reopen the Craftworks agenda to refresh.".Loc(
                     _ledger.DemandSnapshotTime.ToString("HH:mm")));
         }
         if (_ledger.StockFrozen) {
-            using (ImRaii.PushColor(ImGuiCol.Text, ColUnknown))
-                ImGui.TextUnformatted("Pouch counts are stale (zoning, or island data not loaded yet).".Loc());
+            StatusText.Unknown("Pouch counts are stale (zoning, or island data not loaded yet).".Loc());
         }
         if (!_ledger.OnIsland) {
-            using (ImRaii.PushColor(ImGuiCol.Text, ColUnknown))
-                ImGui.TextUnformatted("Incoming amounts (granary, farm, pasture) can only be read while you are on the island.".Loc());
+            StatusText.Unknown("Incoming amounts (granary, farm, pasture) can only be read while you are on the island.".Loc());
         }
         else if (!_ledger.IncomingKnown) {
-            using (ImRaii.PushColor(ImGuiCol.Text, ColUnknown))
-                ImGui.TextUnformatted("Some incoming sources could not be read, so gaps may be overstated.".Loc());
+            StatusText.Unknown("Some incoming sources could not be read, so gaps may be overstated.".Loc());
         }
     }
 
@@ -143,19 +134,18 @@ public sealed class MaterialLedgerTab {
         ImGui.TableNextRow();
 
         ImGui.TableNextColumn();
-        using (ImRaii.PushColor(ImGuiCol.Text, ColUnknown, !row.Unlocked))
+        using (ImRaii.PushColor(ImGuiCol.Text, StatusText.ColUnknown, !row.Unlocked))
             ImGui.TextUnformatted(row.Info.Name);
         if (ImGui.IsItemHovered())
             DrawTooltip(row);
 
         ImGui.TableNextColumn();
         if (!_ledger.GapKnown(row)) {
-            using (ImRaii.PushColor(ImGuiCol.Text, ColUnknown))
-                ImGui.TextUnformatted("?");
+            StatusText.Unknown("?");
         }
         else {
             var gap = _ledger.Gap(row, _horizon);
-            using (ImRaii.PushColor(ImGuiCol.Text, ColShortage, gap > 0))
+            using (ImRaii.PushColor(ImGuiCol.Text, StatusText.ColShortage, gap > 0))
                 ImGui.TextUnformatted(gap > 0 ? $"{gap}" : "-");
         }
 
@@ -194,8 +184,7 @@ public sealed class MaterialLedgerTab {
 
         var candidates = CandidateRoutes(row.Info.PouchId);
         if (candidates.Count == 0) {
-            using (ImRaii.PushColor(ImGuiCol.Text, ColUnknown))
-                ImGui.TextUnformatted("-");
+            StatusText.Unknown("-");
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("No saved route covers this material.".Loc());
             return;

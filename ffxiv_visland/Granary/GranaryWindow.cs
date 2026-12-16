@@ -88,8 +88,7 @@ unsafe class GranaryWindow : UIAttachedWindow {
         // 🔴 用的是哪一把尺必須看得見:需求讀不到時排序整個退回純庫存,
         //    不講的話使用者會以為「先扣消耗量」已經生效 —— 那正是他要求這個功能的目的。
         if (!demandApplied) {
-            using (ImRaii.PushColor(ImGuiCol.Text, 0xff909090u))
-                ImGui.TextUnformatted(HelpText.DemandFallbackToPlainStock.Loc());
+            StatusText.Unknown(HelpText.DemandFallbackToPlainStock.Loc());
         }
 
         using var table = ImRaii.Table("table", 4);
@@ -123,8 +122,7 @@ unsafe class GranaryWindow : UIAttachedWindow {
                 ImGui.TableNextColumn();
                 CollectExpeditionMaterials(e, _scratch);
                 if (!scarcityKnown) {
-                    using (ImRaii.PushColor(ImGuiCol.Text, 0xff909090u))
-                        ImGui.TextUnformatted("?");
+                    StatusText.Unknown("?");
                     if (ImGui.IsItemHovered())
                         ImGui.SetTooltip("Pouch counts could not be read, so the lowest-stock ranking is unknown.".Loc());
                 }
