@@ -225,22 +225,7 @@ public static unsafe class WorkshopDayFiller {
             baseBucket[i] = i < 91 ? (int)mji->GetSupplyForCraftwork(i) : 2;
 
         foreach (var (cycle, day) in recs.Enumerate()) {
-            float dayTotal = 0;
-            foreach (var (_, w) in day.Enumerate(maxWorkshops)) {
-                MJICraftworksObject? prev = null;
-                foreach (var slot in w.Slots) {
-                    if (!sheet.TryGetRow(slot.CraftObjectId, out var row))
-                        continue;
-                    var eff = prev != null && WorkshopSolver.IsLinked(prev.Value, row) ? 2f : 1f;
-                    var supply = slot.CraftObjectId < counts.Length
-                        ? SupplyMultiplier(slot.CraftObjectId, counts, baseBucket, supplyRatios, craftsPerStep)
-                        : 1f;
-                    dayTotal += row.Value * popularity.Multiplier(row.RowId) * supply * eff;
-                    if (slot.CraftObjectId < counts.Length)
-                        counts[slot.CraftObjectId]++;
-                    prev = row;
-                }
-            }
+            var dayTotal = DayValue(day, maxWorkshops, sheet, popularity, counts, baseBucket, supplyRatios, craftsPerStep, accumulate: true);
             score.PerCycle[cycle] = dayTotal;
             score.Total += dayTotal;
         }
@@ -457,7 +442,8 @@ public static unsafe class WorkshopDayFiller {
         return mult;
     }
 
-    private static float DayValue(WorkshopSolver.DayRec day, int maxWorkshops, ExcelSheet<MJICraftworksObject> sheet, WorkshopSolver.Popularity popularity, int[] counts, int[] baseBucket, int[] supplyRatios, int craftsPerStep) {
+    // accumulate＝每格估完價值就把產量累加進 counts（ScoreWeek 逐日累加）；Fill 的評分用整週最終需求，不累加。
+    private static float DayValue(WorkshopSolver.DayRec day, int maxWorkshops, ExcelSheet<MJICraftworksObject> sheet, WorkshopSolver.Popularity popularity, int[] counts, int[] baseBucket, int[] supplyRatios, int craftsPerStep, bool accumulate = false) {
         float total = 0;
         foreach (var (_, w) in day.Enumerate(maxWorkshops)) {
             MJICraftworksObject? prev = null;
@@ -469,6 +455,8 @@ public static unsafe class WorkshopDayFiller {
                     ? SupplyMultiplier(slot.CraftObjectId, counts, baseBucket, supplyRatios, craftsPerStep)
                     : 1f;
                 total += row.Value * popularity.Multiplier(row.RowId) * supply * eff;
+                if (accumulate && slot.CraftObjectId < counts.Length)
+                    counts[slot.CraftObjectId]++;
                 prev = row;
             }
         }
