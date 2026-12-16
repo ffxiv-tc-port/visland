@@ -122,6 +122,9 @@ internal static unsafe class AddonPressGuard {
     /// <remarks>🔴 絕對不能用 <c>UiBuilder.FrameCount</c>:它在隱藏 UI(過場動畫、隱藏 UI 熱鍵、GPose)時完全不前進,逃生口永不到期。</remarks>
     private static long frameCount;
 
+    /// <summary>守衛時鐘的唯讀值（診斷 log 用來算「開窗後第幾幀」）。</summary>
+    internal static long Frame => frameCount;
+
     /// <summary>🔴 用 <see cref="Interlocked.CompareExchange(ref int, int, int)"/> 而不是 <c>bool</c>:重複訂閱會讓時鐘一個 tick 前進 2,逃生口對半砍。</summary>
     private static int clockSubscribed;
 

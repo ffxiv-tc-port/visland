@@ -65,6 +65,7 @@ public static unsafe class SpiritbondManager {
         if (ListenersActive)
             return;
         Service.AddonLifecycle.RegisterListener(AddonEvent.PreSetup, "MaterializeDialog", DialogPreSetup);
+        Service.AddonLifecycle.RegisterListener(AddonEvent.PreFinalize, "MaterializeDialog", DialogPreFinalize);
         ListenersActive = true;
     }
 
@@ -72,8 +73,10 @@ public static unsafe class SpiritbondManager {
         if (!ListenersActive)
             return;
         Service.AddonLifecycle.UnregisterListener(DialogPreSetup);
+        Service.AddonLifecycle.UnregisterListener(DialogPreFinalize);
         ListenersActive = false;
         _dialogHandsOff = false;
+        _diagAddr = 0;
     }
 
     // 這一扇確認框 visland 不按（請 YesAlready 讓開失敗）；下一扇的 PreSetup 重新判。
@@ -81,17 +84,85 @@ public static unsafe class SpiritbondManager {
 
     private static void DialogPreSetup(AddonEvent type, AddonArgs args) {
         // 只在 visland 自己的精製工作進行中才協調；使用者自己開的確認框照舊交給 YesAlready。
-        _dialogHandsOff = Service.TaskManager.CurrentStepName == "ExtractMateria"
+        var ours = Service.TaskManager.CurrentStepName == "ExtractMateria";
+        _dialogHandsOff = ours
             && YesAlreadyBother.PauseFor(args.AddonName, "MaterializeDialog") == YesAlreadyBother.Outcome.HandsOff;
+        _diagAddr = ours ? (nint)args.Addon.Address : 0;
+        _diagOpenFrame = AddonPressGuard.Frame;
+        _diagPressFrame = -1;
+        _diagLines = 0;
+        _diagStillOpenLogged = false;
+        if (ours)
+            DiagLog($"開窗（實例 0x{_diagAddr:X}）；{(_dialogHandsOff ? "YesAlready 讓開失敗，visland 不按" : "visland 會按")}");
+    }
+
+    private static void DialogPreFinalize(AddonEvent type, AddonArgs args) {
+        if (_diagAddr == 0 || (nint)args.Addon.Address != _diagAddr)
+            return;
+        var now = AddonPressGuard.Frame;
+        DiagLog(_diagPressFrame < 0
+            ? $"收掉：開窗後 {now - _diagOpenFrame} 幀，visland 沒按過"
+            : $"收掉：最後一次按下後 {now - _diagPressFrame} 幀（開窗後 {now - _diagOpenFrame} 幀）", final: true);
+        _diagAddr = 0;
+    }
+
+    // 精製確認框的診斷：只寫 log、不影響按法；位址只做等值比較，欄位每次重查。一扇窗最多 DiagMaxLines 行。
+    private const int DiagMaxLines = 6;
+    private const int DiagStillOpenFrames = 30;
+    private static nint _diagAddr;
+    private static long _diagOpenFrame, _diagPressFrame = -1;
+    private static int _diagLines;
+    private static bool _diagStillOpenLogged;
+
+    private static void DiagLog(string msg, bool final = false) {
+        if (_diagLines >= DiagMaxLines && !final)
+            return;
+        _diagLines++;
+        Service.Log.Information($"[精製確認框] {msg}{(_diagLines == DiagMaxLines ? "（這扇窗的診斷到此為止）" : "")}");
+    }
+
+    private static unsafe string DiagSnapshot(AtkUnitBase* addon) {
+        if (addon == null)
+            return "找不到視窗";
+        var sb = new System.Text.StringBuilder($"IsVisible={addon->IsVisible} IsReady={addon->IsReady} AtkValues {addon->AtkValuesCount} 格");
+        var values = addon->AtkValues;
+        if (values == null)
+            return sb.Append("（陣列為 null）").ToString();
+        // 字串類只記型別：不解參考字串指標
+        for (var i = 0; i < Math.Min(6, (int)addon->AtkValuesCount); ++i) {
+            var v = values[i];
+            sb.Append($" [{i}]{v.Type}=").Append(v.Type switch {
+                FFXIVClientStructs.FFXIV.Component.GUI.ValueType.Int => v.Int.ToString(),
+                FFXIVClientStructs.FFXIV.Component.GUI.ValueType.UInt => v.UInt.ToString(),
+                FFXIVClientStructs.FFXIV.Component.GUI.ValueType.Bool => v.Bool.ToString(),
+                _ => "-",
+            });
+        }
+        return sb.ToString();
     }
 
     public static unsafe void ConfirmMateriaDialog() {
         if (_dialogHandsOff)
             return;
+        // 快照在按下之前取：按下後視窗可能已進入關閉
+        var addon = (AtkUnitBase*)Service.GameGui.GetAddonByName("MaterializeDialog", 1).Address;
+        var tracked = _diagAddr != 0 && (nint)addon == _diagAddr;
+        var now = AddonPressGuard.Frame;
+        if (tracked && _diagPressFrame >= 0 && !_diagStillOpenLogged && now - _diagPressFrame >= DiagStillOpenFrames) {
+            _diagStillOpenLogged = true;
+            DiagLog($"按下後 {now - _diagPressFrame} 幀仍開著：{DiagSnapshot(addon)}");
+        }
+        var snapshot = tracked ? DiagSnapshot(addon) : null;
+        var sent = false;
         try {
-            AtkCallback.Fire("MaterializeDialog", true, "Confirm", 0);
+            sent = AtkCallback.Fire("MaterializeDialog", true, "Confirm", 0);
         }
         catch {
+        }
+        if (sent && snapshot != null) {
+            DiagLog($"按下（開窗後 {now - _diagOpenFrame} 幀{(_diagPressFrame >= 0 ? $"，距上一次按下 {now - _diagPressFrame} 幀" : "")}）：{snapshot}");
+            _diagPressFrame = now;
+            _diagStillOpenLogged = false;
         }
     }
 
